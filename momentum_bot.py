@@ -5,7 +5,9 @@ import sys
 import html
 import json
 import time
+import hashlib
 import warnings
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -18,7 +20,6 @@ import pandas as pd
 import yfinance as yf
 import mplfinance as mpf
 from pypdf import PdfReader
-from google import genai
 
 warnings.filterwarnings("ignore")
 
@@ -31,23 +32,26 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DB_FILE = "alerts_db.json"
 UNIVERSE_CACHE = "universe_cache.json"
 
+# Active Free-Tier Gemini Models (Dec 2026)
 GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3.1-flash-lite",
 ]
 
 BSE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Referer": "https://www.bseindia.com/corporates/ann.html",
     "Origin": "https://www.bseindia.com",
     "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 WEB_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
@@ -77,6 +81,13 @@ LAST_GEMINI_ERROR = ""
 # ================== HELPERS ==================
 def esc(val):
     return html.escape(str(val or ""))
+
+
+def norm_name(s):
+    s = str(s or "").lower()
+    s = re.sub(r"\b(limited|ltd|india|industries|enterprises|corporation|corp|private|pvt)\b", "", s)
+    s = re.sub(r"[^a-z0-9]", "", s)
+    return s
 
 
 def load_json(path, default):
@@ -152,7 +163,7 @@ def send_telegram_photo(image_path, caption):
     return True
 
 
-# ================== UNIVERSE MAPPER (NIFTY 500 + F&O, NO 403) ==================
+# ================== UNIVERSE MAPPER (NIFTY 500 + F&O) ==================
 def get_universe_map(force_refresh=False):
     cached = load_json(UNIVERSE_CACHE, {})
     now = datetime.now(IST)
@@ -169,15 +180,13 @@ def get_universe_map(force_refresh=False):
     n500_by_isin = {}
     fno_symbols = set()
 
-    # 1. Fetch Nifty 500 list (niftyindices.com first, nsearchives fallback)
     n500_urls = [
         ("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv", "https://www.niftyindices.com/"),
         ("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv", "https://www.nseindia.com/"),
     ]
     for url, ref in n500_urls:
         try:
-            hdrs = dict(WEB_HEADERS, Referer=ref)
-            r = requests.get(url, headers=hdrs, timeout=20)
+            r = requests.get(url, headers=dict(WEB_HEADERS, Referer=ref), timeout=20)
             if r.status_code == 200 and "Symbol" in r.text:
                 df500 = pd.read_csv(io.StringIO(r.text))
                 for _, row in df500.iterrows():
@@ -191,9 +200,8 @@ def get_universe_map(force_refresh=False):
                 print(f"Loaded {len(n500_by_sym)} Nifty 500 stocks from {url}")
                 break
         except Exception as e:
-            print(f"Nifty 500 fetch failed ({url}): {e}")
+            print(f"Nifty 500 fetch warning ({url}): {e}")
 
-    # 2. Fetch Angel One Public Scrip Master (Reliable CDN: gives BOTH F&O list + BSE Scrip Codes!)
     bse_map = {}
     angel_bse_by_sym = {}
     try:
@@ -203,8 +211,7 @@ def get_universe_map(force_refresh=False):
             timeout=40,
         )
         if r_ang.status_code == 200:
-            items = r_ang.json()
-            for item in items:
+            for item in r_ang.json():
                 exch = item.get("exch_seg", "")
                 if exch == "NFO" and item.get("instrumenttype") == "FUTSTK":
                     sym = str(item.get("name", "")).strip().upper()
@@ -219,121 +226,218 @@ def get_universe_map(force_refresh=False):
                         angel_bse_by_sym[clean_sym] = {"code": tok, "name": nm}
                         if nm:
                             angel_bse_by_sym[nm.upper()] = {"code": tok, "name": nm}
-            print(f"Angel One CDN loaded: {len(fno_symbols)} F&O stocks, {len(angel_bse_by_sym)} BSE entries")
+            print(f"Angel One CDN loaded: {len(fno_symbols)} F&O, {len(angel_bse_by_sym)} BSE")
     except Exception as e:
         print(f"Angel One CDN warning: {e}")
 
-    # 3. Map via BSE official ListofScripData API (ISIN exact match) if accessible
-    try:
-        rbse = requests.get(
-            "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w",
-            params={"Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": "Active"},
-            headers=BSE_HEADERS,
-            timeout=25,
-        )
-        if rbse.status_code == 200:
-            scrips = rbse.json()
-            for s in scrips:
-                code = str(s.get("SCRIP_CD", "")).strip()
-                isin = str(s.get("ISIN_NUMBER", "")).strip().upper()
-                bse_id = str(s.get("scrip_id", "")).strip().upper()
-                comp_name = str(s.get("Scrip_Name", bse_id)).strip()
-
-                if isin in n500_by_isin:
-                    sym = n500_by_isin[isin]["symbol"]
-                    bse_map[code] = {
-                        "symbol": sym,
-                        "name": n500_by_isin[isin]["name"],
-                        "is_n500": True,
-                        "is_fno": sym in fno_symbols,
-                    }
-                elif bse_id in n500_by_sym or bse_id in fno_symbols:
-                    bse_map[code] = {
-                        "symbol": bse_id,
-                        "name": n500_by_sym.get(bse_id, {}).get("name", comp_name),
-                        "is_n500": bse_id in n500_by_sym,
-                        "is_fno": bse_id in fno_symbols,
-                    }
-            print(f"BSE API mapped: {len(bse_map)} stocks")
-    except Exception as e:
-        print(f"BSE scrip list warning: {e}")
-
-    # 4. Fill any missing Nifty 500 / F&O stocks using Angel One BSE codes
     all_target_syms = set(n500_by_sym.keys()) | fno_symbols
-    already_mapped_syms = {v["symbol"] for v in bse_map.values()}
     for sym in all_target_syms:
-        if sym in already_mapped_syms:
-            continue
         hit = angel_bse_by_sym.get(sym)
-        if hit:
-            code = hit["code"]
-            if code not in bse_map:
-                bse_map[code] = {
-                    "symbol": sym,
-                    "name": n500_by_sym.get(sym, {}).get("name", hit["name"]),
-                    "is_n500": sym in n500_by_sym,
-                    "is_fno": sym in fno_symbols,
-                }
+        code = hit["code"] if hit else f"NSE_{sym}"
+        bse_map[code] = {
+            "symbol": sym,
+            "name": n500_by_sym.get(sym, {}).get("name", hit["name"] if hit else sym),
+            "is_n500": sym in n500_by_sym,
+            "is_fno": sym in fno_symbols,
+        }
 
     if bse_map:
         save_json(UNIVERSE_CACHE, {"updated_at": now.isoformat(), "bse_map": bse_map})
-        print(f"Total Universe cached: {len(bse_map)} stocks (N500 + F&O).")
+        print(f"Universe cached: {len(bse_map)} stocks.")
         return bse_map
     return cached.get("bse_map", {})
 
 
-# ================== BSE ANNOUNCEMENTS FETCHER ==================
-def fetch_bse_announcements(from_date_str, to_date_str, max_pages=4):
-    url = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
-    all_rows = []
-    for page in range(1, max_pages + 1):
-        params = {
-            "pageno": page,
-            "strCat": "-1",
-            "strPrevDate": from_date_str,
-            "strScrip": "",
-            "strSearch": "P",
-            "strToDate": to_date_str,
-            "strType": "C",
-            "subcategory": "-1",
-        }
-        try:
-            r = requests.get(url, params=params, headers=BSE_HEADERS, timeout=20)
-            data = r.json()
-            rows = data.get("Table", [])
+def build_lookup_tables(universe):
+    by_code = {}
+    by_sym = {}
+    by_norm_name = {}
+    for code, meta in universe.items():
+        if code.isdigit():
+            by_code[code] = meta
+        sym = meta["symbol"].upper()
+        by_sym[sym] = meta
+        nn = norm_name(meta.get("name", ""))
+        if len(nn) >= 4:
+            by_norm_name[nn] = meta
+    return by_code, by_sym, by_norm_name
+
+
+# ================== MULTI-SOURCE CORPORATE FILINGS FETCHER ==================
+def fetch_all_announcements(universe, from_date_str, to_date_str, max_pages=3):
+    """
+    Combines 3 official exchange feeds so US GitHub IP never gets 0 filings:
+    1) NSE Official RSS Feed (Online_announcements.xml)
+    2) BSE Official RSS Feed (announcements.xml)
+    3) BSE Session JSON API (AnnSubCategoryGetData/w)
+    Returns normalized list of dicts + stats dict.
+    """
+    by_code, by_sym, by_norm_name = build_lookup_tables(universe)
+    filings = []
+    seen_local = set()
+    stats = {"nse_rss": 0, "bse_rss": 0, "bse_api": 0}
+
+    def match_meta(code="", sym="", company_title=""):
+        if code and code in by_code:
+            return by_code[code]
+        if sym and sym.upper() in by_sym:
+            return by_sym[sym.upper()]
+        if company_title:
+            m = re.search(r"\((\d{6})\)", company_title)
+            if m and m.group(1) in by_code:
+                return by_code[m.group(1)]
+            clean_title = re.sub(r"\(\d+\)", "", company_title).strip()
+            nn = norm_name(clean_title)
+            if nn in by_norm_name:
+                return by_norm_name[nn]
+            if clean_title.upper() in by_sym:
+                return by_sym[clean_title.upper()]
+        return None
+
+    # --- Source 1: NSE Official RSS Feed ---
+    try:
+        r_nse = requests.get(
+            "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+            headers=dict(WEB_HEADERS, Referer="https://www.nseindia.com/"),
+            timeout=20,
+        )
+        if r_nse.status_code == 200 and "<item>" in r_nse.text:
+            root = ET.fromstring(r_nse.content)
+            items = root.findall(".//item")
+            stats["nse_rss"] = len(items)
+            for it in items:
+                title = (it.findtext("title") or "").strip()
+                desc = (it.findtext("description") or "").strip()
+                link = (it.findtext("link") or "").strip()
+                pub = (it.findtext("pubDate") or "").strip()
+                meta = match_meta(company_title=title)
+                if not meta:
+                    continue
+                fid = "NSE_" + hashlib.md5(f"{meta['symbol']}|{desc}|{link}".encode()).hexdigest()[:14]
+                if fid not in seen_local:
+                    seen_local.add(fid)
+                    filings.append({
+                        "id": fid,
+                        "source": "NSE",
+                        "meta": meta,
+                        "headline": desc or title,
+                        "category": "",
+                        "time": pub,
+                        "pdf_url": link,
+                    })
+    except Exception as e:
+        print(f"NSE RSS warning: {e}")
+
+    # --- Source 2: BSE Official RSS Feed ---
+    try:
+        r_brss = requests.get(
+            "https://www.bseindia.com/data/xml/announcements.xml",
+            headers=dict(WEB_HEADERS, Referer="https://www.bseindia.com/"),
+            timeout=20,
+        )
+        if r_brss.status_code == 200 and "<item>" in r_brss.text:
+            root = ET.fromstring(r_brss.content)
+            items = root.findall(".//item")
+            stats["bse_rss"] = len(items)
+            for it in items:
+                title = (it.findtext("title") or "").strip()
+                desc = (it.findtext("description") or "").strip()
+                link = (it.findtext("link") or "").strip()
+                pub = (it.findtext("pubDate") or "").strip()
+                meta = match_meta(company_title=title)
+                if not meta:
+                    continue
+                fid = "BSERSS_" + hashlib.md5(f"{meta['symbol']}|{desc}|{link}".encode()).hexdigest()[:14]
+                if fid not in seen_local:
+                    seen_local.add(fid)
+                    filings.append({
+                        "id": fid,
+                        "source": "BSE",
+                        "meta": meta,
+                        "headline": desc or title,
+                        "category": "",
+                        "time": pub,
+                        "pdf_url": link,
+                    })
+    except Exception as e:
+        print(f"BSE RSS warning: {e}")
+
+    # --- Source 3: BSE Session JSON API (supports multi-day Fri-Sun lookback) ---
+    try:
+        sess = requests.Session()
+        sess.headers.update(BSE_HEADERS)
+        sess.get("https://www.bseindia.com/corporates/ann.html", timeout=15)
+        url = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
+        for page in range(1, max_pages + 1):
+            params = {
+                "pageno": page,
+                "strCat": "-1",
+                "strPrevDate": from_date_str,
+                "strScrip": "",
+                "strSearch": "P",
+                "strToDate": to_date_str,
+                "strType": "C",
+                "subcategory": "-1",
+            }
+            r = sess.get(url, params=params, timeout=20)
+            if r.status_code != 200:
+                break
+            rows = r.json().get("Table", [])
             if not rows:
                 break
-            all_rows.extend(rows)
+            stats["bse_api"] += len(rows)
+            for row in rows:
+                scrip_cd = str(row.get("SCRIP_CD", "")).strip()
+                meta = match_meta(code=scrip_cd)
+                if not meta:
+                    continue
+                news_id = str(row.get("NEWSID", "")).strip()
+                headline = str(row.get("NEWSSUB") or row.get("HEADLINE") or "").strip()
+                category = str(row.get("CATEGORYNAME") or "").strip()
+                att = str(row.get("ATTACHMENTNAME") or "").strip()
+                pdf_url = f"https://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else ""
+                fid = f"BSE_{news_id}" if news_id else "BSE_" + hashlib.md5(f"{scrip_cd}|{headline}".encode()).hexdigest()[:14]
+                if fid not in seen_local:
+                    seen_local.add(fid)
+                    filings.append({
+                        "id": fid,
+                        "source": "BSE",
+                        "meta": meta,
+                        "headline": headline,
+                        "category": category,
+                        "time": str(row.get("NEWS_DT") or ""),
+                        "pdf_url": pdf_url,
+                    })
             if len(rows) < 50:
                 break
-            time.sleep(0.4)
-        except Exception as e:
-            print(f"BSE API page {page} error: {e}")
-            break
-    return all_rows
+            time.sleep(0.3)
+    except Exception as e:
+        print(f"BSE JSON API warning: {e}")
+
+    print(f"Feed stats: {stats} | Matched Nifty500/F&O filings: {len(filings)}")
+    return filings, stats
 
 
-def extract_bse_pdf_text(attachment_name, max_pages=6):
-    if not attachment_name:
+def extract_pdf_text(pdf_url, max_pages=6):
+    if not pdf_url:
         return "", ""
-    urls = [
-        f"https://www.bseindia.com/xml-data/corpfiling/AttachLive/{attachment_name}",
-        f"https://www.bseindia.com/xml-data/corpfiling/AttachHis/{attachment_name}",
-    ]
-    for pdf_url in urls:
+    urls = [pdf_url]
+    if "AttachLive/" in pdf_url:
+        urls.append(pdf_url.replace("AttachLive/", "AttachHis/"))
+    for u in urls:
         try:
-            r = requests.get(pdf_url, headers=BSE_HEADERS, timeout=20)
+            hdrs = BSE_HEADERS if "bseindia.com" in u else dict(WEB_HEADERS, Referer="https://www.nseindia.com/")
+            r = requests.get(u, headers=hdrs, timeout=20)
             if r.status_code == 200 and r.content[:4] == b"%PDF":
                 reader = PdfReader(io.BytesIO(r.content))
-                pages_text = [(p.extract_text() or "") for p in reader.pages[:max_pages]]
-                full_text = "\n".join(pages_text).strip()
-                return full_text[:12000], pdf_url
+                text = "\n".join([(p.extract_text() or "") for p in reader.pages[:max_pages]]).strip()
+                return text[:12000], u
         except Exception:
             continue
-    return "", urls[0]
+    return "", pdf_url
 
 
-def is_relevant_headline(headline, category):
+def is_relevant_headline(headline, category=""):
     text = f"{headline} {category}".lower()
     if any(nk in text for nk in NOISE_KEYWORDS):
         return False
@@ -342,9 +446,7 @@ def is_relevant_headline(headline, category):
 
 # ================== TECHNICAL ANALYSIS & CHART ENGINE ==================
 def analyze_technicals_and_plot(symbol, chart_path="/tmp/chart.png"):
-    ticker_str = f"{symbol}.NS"
-    tk = yf.Ticker(ticker_str)
-
+    tk = yf.Ticker(f"{symbol}.NS")
     df_d = tk.history(period="6mo", interval="1d")
     if df_d is None or len(df_d) < 35:
         return None
@@ -472,62 +574,64 @@ def analyze_technicals_and_plot(symbol, chart_path="/tmp/chart.png"):
     }
 
 
-# ================== GEMINI AI ANALYZER (AI STUDIO + VERTEX REST) ==================
+# ================== GEMINI AI ANALYZER (NATIVE AQ. + AIza HEADER FIX) ==================
 def call_gemini(prompt, expect_json=True):
+    """Calls native generativelanguage.googleapis.com with x-goog-api-key header (works for AQ. keys)."""
     global LAST_GEMINI_ERROR
     LAST_GEMINI_ERROR = ""
     if not GEMINI_API_KEY:
         LAST_GEMINI_ERROR = "GEMINI_API_KEY secret is empty"
         return None
 
-    # Method A: Direct REST call (works cleanly for both AIza... & AQ. Vertex Express keys)
-    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
+    }
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
     if expect_json:
         payload["generationConfig"] = {"responseMimeType": "application/json"}
 
+    # Try active free-tier models directly on Gemini Developer API (never Vertex AI)
     for model_name in GEMINI_MODELS:
-        if GEMINI_API_KEY.startswith("AQ."):
-            urls = [
-                f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
-            ]
-        else:
-            urls = [
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
-            ]
-        for url in urls:
-            try:
-                r = requests.post(url, json=payload, timeout=35)
-                if r.status_code == 200:
-                    data = r.json()
-                    txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    if expect_json:
-                        txt = re.sub(r"^```json\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
-                        return json.loads(txt)
-                    return txt
-                else:
-                    LAST_GEMINI_ERROR = f"{model_name} HTTP {r.status_code}: {r.text[:140]}"
-                    print(f"Gemini REST error: {LAST_GEMINI_ERROR}")
-            except Exception as e:
-                LAST_GEMINI_ERROR = f"{model_name} err: {str(e)[:120]}"
-                print(f"Gemini REST exception: {LAST_GEMINI_ERROR}")
-
-    # Method B: google-genai SDK fallback
-    try:
-        cl = genai.Client(vertexai=GEMINI_API_KEY.startswith("AQ."), api_key=GEMINI_API_KEY)
-        for model_name in GEMINI_MODELS:
-            try:
-                cfg = {"response_mime_type": "application/json"} if expect_json else {}
-                resp = cl.models.generate_content(model=model_name, contents=prompt, config=cfg)
-                txt = (resp.text or "").strip()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        try:
+            r = requests.post(url, headers=headers, json=payload, timeout=40)
+            if r.status_code == 200:
+                data = r.json()
+                txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                 if expect_json:
                     txt = re.sub(r"^```json\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
                     return json.loads(txt)
                 return txt
-            except Exception as e:
-                LAST_GEMINI_ERROR = f"SDK {model_name}: {str(e)[:120]}"
+            else:
+                LAST_GEMINI_ERROR = f"{model_name} HTTP {r.status_code}: {r.text[:160]}"
+                print(f"Gemini error: {LAST_GEMINI_ERROR}")
+        except Exception as e:
+            LAST_GEMINI_ERROR = f"{model_name} err: {str(e)[:120]}"
+            print(f"Gemini exception: {LAST_GEMINI_ERROR}")
+
+    # Auto-discover any available generateContent flash model for this key
+    try:
+        rm = requests.get("https://generativelanguage.googleapis.com/v1beta/models", headers=headers, timeout=15)
+        if rm.status_code == 200:
+            for m in rm.json().get("models", []):
+                mname = m.get("name", "").replace("models/", "")
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" in methods and "flash" in mname.lower() and mname not in GEMINI_MODELS:
+                    r = requests.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{mname}:generateContent",
+                        headers=headers,
+                        json=payload,
+                        timeout=40,
+                    )
+                    if r.status_code == 200:
+                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        if expect_json:
+                            txt = re.sub(r"^```json\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+                            return json.loads(txt)
+                        return txt
     except Exception as e:
-        LAST_GEMINI_ERROR = f"SDK init: {str(e)[:120]}"
+        print(f"Model discovery warning: {e}")
 
     return None
 
@@ -585,24 +689,30 @@ Return ONLY valid JSON with these exact keys:
 def run_test_mode():
     print("Running Self-Test Mode...")
     now = datetime.now(IST)
-    universe = get_universe_map(force_refresh=True)
+    universe = get_universe_map(force_refresh=False)
     fno_cnt = sum(1 for v in universe.values() if v.get("is_fno"))
 
-    bse_rows = fetch_bse_announcements((now - timedelta(days=2)).strftime("%Y%m%d"), now.strftime("%Y%m%d"), max_pages=1)
+    filings, stats = fetch_all_announcements(
+        universe,
+        (now - timedelta(days=2)).strftime("%Y%m%d"),
+        now.strftime("%Y%m%d"),
+        max_pages=1,
+    )
+    total_raw = stats["nse_rss"] + stats["bse_rss"] + stats["bse_api"]
     ai_ping = call_gemini("Reply in 1 short Tanglish line: AI Momentum Bot connected and ready!", expect_json=False)
     ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
 
     chart_file = "/tmp/test_chart.png"
     tech = analyze_technicals_and_plot("RELIANCE", chart_path=chart_file)
 
-    all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech)
+    all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech) and total_raw > 0
     header = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
 
     msg = (
         f"{header}\n\n"
         f"• <b>Time (IST):</b> {now.strftime('%d %b %Y, %I:%M %p')}\n"
         f"• <b>Nifty 500 + F&amp;O Mapped:</b> {len(universe)} stocks (F&amp;O: {fno_cnt})\n"
-        f"• <b>BSE Feed Check:</b> {len(bse_rows)} recent filings fetched\n"
+        f"• <b>Feeds Checked:</b> NSE RSS: {stats['nse_rss']} | BSE RSS: {stats['bse_rss']} | BSE API: {stats['bse_api']} (Matched: {len(filings)})\n"
         f"• <b>Gemini AI Status:</b> {esc(ai_status)}\n"
         f"• <b>Sample Chart (RELIANCE):</b> CMP ₹{tech['cmp'] if tech else 'Error'} | {esc(tech['structure'] if tech else '')}"
     )
@@ -628,37 +738,32 @@ def run_live_mode():
     sent_set = set(db.get("sent_ids", []))
     daily_log = db.get("daily_log", [])
 
-    rows = fetch_bse_announcements(prev_str, today_str, max_pages=3)
-    print(f"Fetched {len(rows)} BSE filings. Checking {len(universe)} Nifty 500 & F&O stocks...")
-
+    filings, _ = fetch_all_announcements(universe, prev_str, today_str, max_pages=3)
     alerts_sent = 0
-    for row in rows:
-        news_id = str(row.get("NEWSID", "")).strip()
-        scrip_cd = str(row.get("SCRIP_CD", "")).strip()
-        if not news_id or news_id in sent_set or scrip_cd not in universe:
+
+    for f in filings:
+        fid = f["id"]
+        if fid in sent_set:
             continue
 
-        headline = str(row.get("NEWSSUB") or row.get("HEADLINE") or "").strip()
-        category = str(row.get("CATEGORYNAME") or "").strip()
-        news_dt = str(row.get("NEWS_DT") or "")
-        attachment = str(row.get("ATTACHMENTNAME") or "").strip()
+        headline = f["headline"]
+        category = f["category"]
+        meta = f["meta"]
 
         if not is_relevant_headline(headline, category):
-            sent_set.add(news_id)
+            sent_set.add(fid)
             continue
 
-        meta = universe[scrip_cd]
-        print(f"Analyzing [{meta['symbol']}]: {headline[:80]}")
-
+        print(f"Analyzing [{meta['symbol']}] ({f['source']}): {headline[:80]}")
         chart_file = f"/tmp/{meta['symbol']}.png"
         tech = analyze_technicals_and_plot(meta["symbol"], chart_path=chart_file)
         if not tech:
-            sent_set.add(news_id)
+            sent_set.add(fid)
             continue
 
-        pdf_text, pdf_url = extract_bse_pdf_text(attachment)
+        pdf_text, pdf_url = extract_pdf_text(f["pdf_url"])
         ai = analyze_filing_with_ai(meta, headline, pdf_text, tech)
-        sent_set.add(news_id)
+        sent_set.add(fid)
 
         if not ai or not ai.get("pass_alert") or ai.get("score", 0) < 6.5:
             continue
@@ -672,7 +777,7 @@ def run_live_mode():
             f"<b>Bias:</b> {esc(ai.get('sentiment'))} | <b>Score:</b> {esc(ai.get('score'))}/10\n"
             f"<b>Catalyst:</b> {esc(ai.get('category'))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
             f"<b>Order/Impact:</b> {esc(ai.get('order_impact', 'N/A'))}\n"
-            f"<b>Time:</b> {esc(news_dt)}\n\n"
+            f"<b>Source/Time:</b> {esc(f['source'])} | {esc(f['time'])}\n\n"
             f"📊 <b>Chart Setup:</b> {esc(tech['structure'])}\n"
             f"CMP: ₹{tech['cmp']} | Mcap: ₹{tech['mcap_cr']} Cr | 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x\n\n"
             f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b>\n"
@@ -682,7 +787,7 @@ def run_live_mode():
             f"• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
             f"🧠 <b>AI Notes:</b>\n{esc(ai.get('summary_tanglish', ''))}\n\n"
             f"<b>Filters Check:</b>\n{warn_txt}\n"
-            f"📄 <a href=\"{pdf_url}\">Original BSE Filing PDF</a>"
+            f"📄 <a href=\"{pdf_url}\">Original Exchange Filing PDF</a>"
         )
 
         if os.path.exists(chart_file):
@@ -692,7 +797,7 @@ def run_live_mode():
 
         daily_log.append({
             "date": now.strftime("%Y-%m-%d"),
-            "time": news_dt,
+            "time": f["time"],
             "symbol": meta["symbol"],
             "is_fno": meta["is_fno"],
             "sentiment": ai.get("sentiment"),
@@ -753,21 +858,17 @@ def run_weekend_mode():
     sun_str = now.strftime("%Y%m%d")
     universe = get_universe_map()
 
-    rows = fetch_bse_announcements(fri_str, sun_str, max_pages=6)
+    filings, _ = fetch_all_announcements(universe, fri_str, sun_str, max_pages=6)
     weekend_hits = []
-    for row in rows:
-        scrip_cd = str(row.get("SCRIP_CD", "")).strip()
-        if scrip_cd not in universe:
-            continue
-        headline = str(row.get("NEWSSUB") or row.get("HEADLINE") or "").strip()
-        category = str(row.get("CATEGORYNAME") or "").strip()
-        if is_relevant_headline(headline, category):
-            meta = universe[scrip_cd]
+    for f in filings:
+        if is_relevant_headline(f["headline"], f["category"]):
+            meta = f["meta"]
             weekend_hits.append({
                 "symbol": meta["symbol"],
                 "tag": "F&O" if meta["is_fno"] else "Nifty 500",
-                "time": row.get("NEWS_DT", ""),
-                "headline": headline[:180],
+                "source": f["source"],
+                "time": f["time"],
+                "headline": f["headline"][:180],
             })
 
     if not weekend_hits:
