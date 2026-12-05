@@ -90,5 +90,82 @@
       "t1": "4537.29",
       "headline": "Acutaas Chemicals Limited has informed the Exchange about Acquisition |SUBJECT: Acquisition"
     }
+  ],
+  "picks_tracker": [
+    {
+      "date": "2026-12-05",
+      "symbol": "ANURAS",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 1380.0,
+      "sl": 1344.0,
+      "t1": 1462.0,
+      "win_prob": 78,
+      "note": "Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1380.0
+    },
+    {
+      "date": "2026-12-05",
+      "symbol": "UNIONBANK",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 207.5,
+      "sl": 199.0,
+      "t1": 226.86,
+      "win_prob": 80,
+      "note": "Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 207.5
+    },
+    {
+      "date": "2026-12-05",
+      "symbol": "STARHEALTH",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 582.0,
+      "sl": 562.96,
+      "t1": 635.87,
+      "win_prob": 84,
+      "note": "Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 582.0
+    },
+    {
+      "date": "2026-12-05",
+      "symbol": "LICHSGFIN",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 598.0,
+      "sl": 580.0,
+      "t1": 630.0,
+      "win_prob": 77,
+      "note": "Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 598.0
+    },
+    {
+      "date": "2026-12-05",
+      "symbol": "USHAMART",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 448.0,
+      "sl": 440.0,
+      "t1": 474.0,
+      "win_prob": 65,
+      "note": "Support Absorption",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 448.0
+    }
   ]
 }
