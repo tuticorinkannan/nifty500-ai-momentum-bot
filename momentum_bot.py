@@ -45,10 +45,11 @@ BSE_HEADERS = {
     "Accept": "application/json, text/plain, */*",
 }
 
-NSE_HEADERS = {
+WEB_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Accept": "*/*",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 CATALYST_KEYWORDS = [
@@ -69,6 +70,8 @@ NOISE_KEYWORDS = [
     "reconciliation of share capital", "voting results", "postal ballot",
     "closure of trading", "grievance", "statement of investor complaints"
 ]
+
+LAST_GEMINI_ERROR = ""
 
 
 # ================== HELPERS ==================
@@ -93,7 +96,7 @@ def save_json(path, data):
 
 def send_telegram_text(text):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        print("ERROR: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing in GitHub Secrets!")
+        print("ERROR: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing!")
         return False
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     chunks = [text[i:i + 4000] for i in range(0, len(text), 4000)]
@@ -149,87 +152,132 @@ def send_telegram_photo(image_path, caption):
     return True
 
 
-# ================== UNIVERSE MAPPER (NIFTY 500 + F&O) ==================
-def get_universe_map():
+# ================== UNIVERSE MAPPER (NIFTY 500 + F&O, NO 403) ==================
+def get_universe_map(force_refresh=False):
     cached = load_json(UNIVERSE_CACHE, {})
     now = datetime.now(IST)
-    if cached.get("updated_at"):
+    if not force_refresh and cached.get("updated_at") and len(cached.get("bse_map", {})) > 100:
         try:
             last = datetime.fromisoformat(cached["updated_at"])
-            if (now - last).days < 7 and cached.get("bse_map"):
+            if (now - last).days < 7:
                 return cached["bse_map"]
         except Exception:
             pass
 
     print("Refreshing Nifty 500 + F&O <-> BSE Scrip mapping...")
-    n500_isin = {}
+    n500_by_sym = {}
+    n500_by_isin = {}
     fno_symbols = set()
 
-    try:
-        r500 = requests.get(
-            "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
-            headers=NSE_HEADERS,
-            timeout=20,
-        )
-        df500 = pd.read_csv(io.StringIO(r500.text))
-        for _, row in df500.iterrows():
-            isin = str(row.get("ISIN Code", "")).strip()
-            sym = str(row.get("Symbol", "")).strip()
-            name = str(row.get("Company Name", sym)).strip()
-            if isin and sym:
-                n500_isin[isin] = {"symbol": sym, "name": name}
-    except Exception as e:
-        print(f"Nifty 500 fetch warning: {e}")
+    # 1. Fetch Nifty 500 list (niftyindices.com first, nsearchives fallback)
+    n500_urls = [
+        ("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv", "https://www.niftyindices.com/"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv", "https://www.nseindia.com/"),
+    ]
+    for url, ref in n500_urls:
+        try:
+            hdrs = dict(WEB_HEADERS, Referer=ref)
+            r = requests.get(url, headers=hdrs, timeout=20)
+            if r.status_code == 200 and "Symbol" in r.text:
+                df500 = pd.read_csv(io.StringIO(r.text))
+                for _, row in df500.iterrows():
+                    sym = str(row.get("Symbol", "")).strip().upper()
+                    isin = str(row.get("ISIN Code", "")).strip().upper()
+                    name = str(row.get("Company Name", sym)).strip()
+                    if sym:
+                        n500_by_sym[sym] = {"symbol": sym, "name": name, "isin": isin}
+                        if isin:
+                            n500_by_isin[isin] = {"symbol": sym, "name": name}
+                print(f"Loaded {len(n500_by_sym)} Nifty 500 stocks from {url}")
+                break
+        except Exception as e:
+            print(f"Nifty 500 fetch failed ({url}): {e}")
 
-    try:
-        rfo = requests.get(
-            "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv",
-            headers=NSE_HEADERS,
-            timeout=20,
-        )
-        for line in rfo.text.splitlines()[1:]:
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) > 1 and parts[1] and parts[1] not in ("SYMBOL", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"):
-                fno_symbols.add(parts[1])
-    except Exception as e:
-        print(f"F&O fetch warning: {e}")
-
+    # 2. Fetch Angel One Public Scrip Master (Reliable CDN: gives BOTH F&O list + BSE Scrip Codes!)
     bse_map = {}
+    angel_bse_by_sym = {}
+    try:
+        r_ang = requests.get(
+            "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json",
+            headers=WEB_HEADERS,
+            timeout=40,
+        )
+        if r_ang.status_code == 200:
+            items = r_ang.json()
+            for item in items:
+                exch = item.get("exch_seg", "")
+                if exch == "NFO" and item.get("instrumenttype") == "FUTSTK":
+                    sym = str(item.get("name", "")).strip().upper()
+                    if sym and sym not in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"):
+                        fno_symbols.add(sym)
+                elif exch == "BSE":
+                    tok = str(item.get("token", "")).strip()
+                    sym = str(item.get("symbol", "")).strip().upper()
+                    nm = str(item.get("name", sym)).strip()
+                    clean_sym = re.sub(r"-(EQ|BE|BL|T|Z)$", "", sym)
+                    if tok.isdigit() and clean_sym:
+                        angel_bse_by_sym[clean_sym] = {"code": tok, "name": nm}
+                        if nm:
+                            angel_bse_by_sym[nm.upper()] = {"code": tok, "name": nm}
+            print(f"Angel One CDN loaded: {len(fno_symbols)} F&O stocks, {len(angel_bse_by_sym)} BSE entries")
+    except Exception as e:
+        print(f"Angel One CDN warning: {e}")
+
+    # 3. Map via BSE official ListofScripData API (ISIN exact match) if accessible
     try:
         rbse = requests.get(
             "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w",
             params={"Group": "", "Scripcode": "", "industry": "", "segment": "Equity", "status": "Active"},
             headers=BSE_HEADERS,
-            timeout=30,
+            timeout=25,
         )
-        scrips = rbse.json()
-        for s in scrips:
-            code = str(s.get("SCRIP_CD", "")).strip()
-            isin = str(s.get("ISIN_NUMBER", "")).strip()
-            bse_id = str(s.get("scrip_id", "")).strip()
-            comp_name = str(s.get("Scrip_Name", bse_id)).strip()
+        if rbse.status_code == 200:
+            scrips = rbse.json()
+            for s in scrips:
+                code = str(s.get("SCRIP_CD", "")).strip()
+                isin = str(s.get("ISIN_NUMBER", "")).strip().upper()
+                bse_id = str(s.get("scrip_id", "")).strip().upper()
+                comp_name = str(s.get("Scrip_Name", bse_id)).strip()
 
-            if isin in n500_isin:
-                sym = n500_isin[isin]["symbol"]
-                bse_map[code] = {
-                    "symbol": sym,
-                    "name": n500_isin[isin]["name"],
-                    "is_n500": True,
-                    "is_fno": sym in fno_symbols,
-                }
-            elif bse_id in fno_symbols:
-                bse_map[code] = {
-                    "symbol": bse_id,
-                    "name": comp_name,
-                    "is_n500": False,
-                    "is_fno": True,
-                }
+                if isin in n500_by_isin:
+                    sym = n500_by_isin[isin]["symbol"]
+                    bse_map[code] = {
+                        "symbol": sym,
+                        "name": n500_by_isin[isin]["name"],
+                        "is_n500": True,
+                        "is_fno": sym in fno_symbols,
+                    }
+                elif bse_id in n500_by_sym or bse_id in fno_symbols:
+                    bse_map[code] = {
+                        "symbol": bse_id,
+                        "name": n500_by_sym.get(bse_id, {}).get("name", comp_name),
+                        "is_n500": bse_id in n500_by_sym,
+                        "is_fno": bse_id in fno_symbols,
+                    }
+            print(f"BSE API mapped: {len(bse_map)} stocks")
     except Exception as e:
         print(f"BSE scrip list warning: {e}")
 
+    # 4. Fill any missing Nifty 500 / F&O stocks using Angel One BSE codes
+    all_target_syms = set(n500_by_sym.keys()) | fno_symbols
+    already_mapped_syms = {v["symbol"] for v in bse_map.values()}
+    for sym in all_target_syms:
+        if sym in already_mapped_syms:
+            continue
+        hit = angel_bse_by_sym.get(sym)
+        if hit:
+            code = hit["code"]
+            if code not in bse_map:
+                bse_map[code] = {
+                    "symbol": sym,
+                    "name": n500_by_sym.get(sym, {}).get("name", hit["name"]),
+                    "is_n500": sym in n500_by_sym,
+                    "is_fno": sym in fno_symbols,
+                }
+
     if bse_map:
         save_json(UNIVERSE_CACHE, {"updated_at": now.isoformat(), "bse_map": bse_map})
-        print(f"Universe cached: {len(bse_map)} stocks mapped.")
+        print(f"Total Universe cached: {len(bse_map)} stocks (N500 + F&O).")
         return bse_map
     return cached.get("bse_map", {})
 
@@ -424,41 +472,63 @@ def analyze_technicals_and_plot(symbol, chart_path="/tmp/chart.png"):
     }
 
 
-# ================== GEMINI AI ANALYZER ==================
-def get_gemini_clients():
-    """Supports both Vertex Express (AQ.xxx) and AI Studio (AIza...) API keys."""
-    if not GEMINI_API_KEY:
-        return []
-    if GEMINI_API_KEY.startswith("AQ."):
-        return [
-            genai.Client(vertexai=True, api_key=GEMINI_API_KEY),
-            genai.Client(api_key=GEMINI_API_KEY),
-        ]
-    return [genai.Client(api_key=GEMINI_API_KEY)]
-
-
+# ================== GEMINI AI ANALYZER (AI STUDIO + VERTEX REST) ==================
 def call_gemini(prompt, expect_json=True):
-    clients = get_gemini_clients()
-    if not clients:
-        print("ERROR: GEMINI_API_KEY missing in GitHub Secrets!")
+    global LAST_GEMINI_ERROR
+    LAST_GEMINI_ERROR = ""
+    if not GEMINI_API_KEY:
+        LAST_GEMINI_ERROR = "GEMINI_API_KEY secret is empty"
         return None
-    for cl in clients:
+
+    # Method A: Direct REST call (works cleanly for both AIza... & AQ. Vertex Express keys)
+    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    if expect_json:
+        payload["generationConfig"] = {"responseMimeType": "application/json"}
+
+    for model_name in GEMINI_MODELS:
+        if GEMINI_API_KEY.startswith("AQ."):
+            urls = [
+                f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
+            ]
+        else:
+            urls = [
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
+            ]
+        for url in urls:
+            try:
+                r = requests.post(url, json=payload, timeout=35)
+                if r.status_code == 200:
+                    data = r.json()
+                    txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if expect_json:
+                        txt = re.sub(r"^```json\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+                        return json.loads(txt)
+                    return txt
+                else:
+                    LAST_GEMINI_ERROR = f"{model_name} HTTP {r.status_code}: {r.text[:140]}"
+                    print(f"Gemini REST error: {LAST_GEMINI_ERROR}")
+            except Exception as e:
+                LAST_GEMINI_ERROR = f"{model_name} err: {str(e)[:120]}"
+                print(f"Gemini REST exception: {LAST_GEMINI_ERROR}")
+
+    # Method B: google-genai SDK fallback
+    try:
+        cl = genai.Client(vertexai=GEMINI_API_KEY.startswith("AQ."), api_key=GEMINI_API_KEY)
         for model_name in GEMINI_MODELS:
             try:
-                config = {"response_mime_type": "application/json"} if expect_json else {}
-                resp = cl.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
+                cfg = {"response_mime_type": "application/json"} if expect_json else {}
+                resp = cl.models.generate_content(model=model_name, contents=prompt, config=cfg)
                 txt = (resp.text or "").strip()
                 if expect_json:
                     txt = re.sub(r"^```json\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
                     return json.loads(txt)
                 return txt
             except Exception as e:
-                print(f"Gemini error ({model_name}): {e}")
-                continue
+                LAST_GEMINI_ERROR = f"SDK {model_name}: {str(e)[:120]}"
+    except Exception as e:
+        LAST_GEMINI_ERROR = f"SDK init: {str(e)[:120]}"
+
     return None
 
 
@@ -514,18 +584,27 @@ Return ONLY valid JSON with these exact keys:
 # ================== MODE 0: SELF-TEST MODE ==================
 def run_test_mode():
     print("Running Self-Test Mode...")
-    universe = get_universe_map()
+    now = datetime.now(IST)
+    universe = get_universe_map(force_refresh=True)
+    fno_cnt = sum(1 for v in universe.values() if v.get("is_fno"))
+
+    bse_rows = fetch_bse_announcements((now - timedelta(days=2)).strftime("%Y%m%d"), now.strftime("%Y%m%d"), max_pages=1)
     ai_ping = call_gemini("Reply in 1 short Tanglish line: AI Momentum Bot connected and ready!", expect_json=False)
+    ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
+
     chart_file = "/tmp/test_chart.png"
     tech = analyze_technicals_and_plot("RELIANCE", chart_path=chart_file)
 
+    all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech)
+    header = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
+
     msg = (
-        f"✅ <b>Nse500_live_news_bot — SYSTEM TEST PASS</b>\n\n"
-        f"• <b>Time (IST):</b> {datetime.now(IST).strftime('%d %b %Y, %I:%M %p')}\n"
-        f"• <b>Nifty 500 + F&amp;O Mapped:</b> {len(universe)} stocks\n"
-        f"• <b>Gemini AI Status:</b> {esc(ai_ping or 'FAILED - Check GEMINI_API_KEY')}\n"
-        f"• <b>Sample Chart (RELIANCE):</b> CMP ₹{tech['cmp'] if tech else 'Error'} | {esc(tech['structure'] if tech else '')}\n\n"
-        f"Ellame ready! Scheduled alerts automatic-aa Telegram-la varum."
+        f"{header}\n\n"
+        f"• <b>Time (IST):</b> {now.strftime('%d %b %Y, %I:%M %p')}\n"
+        f"• <b>Nifty 500 + F&amp;O Mapped:</b> {len(universe)} stocks (F&amp;O: {fno_cnt})\n"
+        f"• <b>BSE Feed Check:</b> {len(bse_rows)} recent filings fetched\n"
+        f"• <b>Gemini AI Status:</b> {esc(ai_status)}\n"
+        f"• <b>Sample Chart (RELIANCE):</b> CMP ₹{tech['cmp'] if tech else 'Error'} | {esc(tech['structure'] if tech else '')}"
     )
     if tech and os.path.exists(chart_file):
         send_telegram_photo(chart_file, msg)
@@ -550,7 +629,7 @@ def run_live_mode():
     daily_log = db.get("daily_log", [])
 
     rows = fetch_bse_announcements(prev_str, today_str, max_pages=3)
-    print(f"Fetched {len(rows)} BSE filings. Checking Nifty 500 & F&O whitelist...")
+    print(f"Fetched {len(rows)} BSE filings. Checking {len(universe)} Nifty 500 & F&O stocks...")
 
     alerts_sent = 0
     for row in rows:
