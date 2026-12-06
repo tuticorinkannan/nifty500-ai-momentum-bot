@@ -5,6 +5,7 @@ import sys
 import html
 import json
 import time
+import zipfile
 import hashlib
 import warnings
 import xml.etree.ElementTree as ET
@@ -32,6 +33,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DB_FILE = "alerts_db.json"
 UNIVERSE_CACHE = "universe_cache.json"
 BHAV_CACHE = "bhavcopy_cache.json"
+FO_OI_CACHE = "fo_oi_cache.json"
 
 GEMINI_MODELS = [
     "gemini-3.8-flash",
@@ -144,7 +146,6 @@ def default_db():
 
 
 def save_scan_leaderboard(db, engine_key, date_str, symbols):
-    """Saves Top 10 symbols per scan engine so Monday Master List catches cross-engine confluence."""
     scans = db.setdefault("recent_scans", {})
     scans[engine_key] = {"date": date_str, "symbols": list(dict.fromkeys([s.upper() for s in symbols]))[:15]}
 
@@ -159,6 +160,19 @@ def extract_price_near(text, ref_cmp, fallback):
         except Exception:
             continue
     return round(float(fallback), 2)
+
+
+def fmt_oi_num(val):
+    v = float(val or 0)
+    sign = "+" if v > 0 else ("-" if v < 0 else "")
+    av = abs(v)
+    if av >= 1e7:
+        return f"{sign}{av / 1e7:.2f}Cr"
+    if av >= 1e5:
+        return f"{sign}{av / 1e5:.2f}L"
+    if av >= 1e3:
+        return f"{sign}{av / 1e3:.1f}K"
+    return f"{sign}{int(av)}"
 
 
 def compute_base_win_prob(tech, deliv=None, score=7.0, is_super_pick=False, stage2=None):
@@ -272,7 +286,6 @@ def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, wi
     cur_dt = datetime.strptime(date_str, "%Y-%m-%d")
     for p in tracker:
         if p.get("symbol") == symbol and p.get("source_type") == source_type:
-            # Exact date match, OR within 3 days for MONDAY_MASTER (prevents Sun test + Mon live dupes)
             same_day = p.get("date") == date_str
             near_monday = False
             if source_type == "MONDAY_MASTER":
@@ -295,7 +308,7 @@ def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, wi
     tracker.append({
         "date": date_str,
         "symbol": symbol,
-        "source_type": source_type,  # LIVE_NEWS | ACCUMULATION | WEEKEND_DIGEST | STAGE2_WEEKLY | MONDAY_MASTER
+        "source_type": source_type,
         "trade_type": trade_type,
         "entry": round(float(entry), 2),
         "sl": round(float(sl), 2),
@@ -377,6 +390,215 @@ def send_chart_and_report(image_path, short_caption, full_report):
     if full_report:
         send_telegram_text(full_report)
     return True
+
+
+# ================== F&O OPTION CHAIN OI ENGINE (SILENT vs AGGRESSIVE) ==================
+def _classify_oi_buildup(oi, chg_oi, vol, side):
+    prev_oi = max(oi - chg_oi, 1.0)
+    pct = (chg_oi / prev_oi) * 100.0
+    if pct >= 20.0 or (chg_oi > 0 and vol >= oi * 0.55 and pct >= 12.0):
+        return f"🔥 Aggressive {side} Buildup", round(pct, 1)
+    if 5.0 <= pct < 20.0:
+        return f"🕵️‍♂️ Silent {side} Buildup", round(pct, 1)
+    if pct <= -10.0:
+        return f"⚡ {side} Unwinding (Short Covering)" if side == "CE" else f"⚠️ {side} Unwinding", round(pct, 1)
+    return f"🧱 Steady {side} Wall", round(pct, 1)
+
+
+def _fetch_single_fo_bhavcopy(dt_obj):
+    """Downloads NSE F&O UDiFF Bhavcopy ZIP (block-free) and extracts Stock Option OI."""
+    yyyymmdd = dt_obj.strftime("%Y%m%d")
+    urls = [
+        f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip",
+        f"https://archives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip",
+    ]
+    hdrs = dict(WEB_HEADERS, Referer="https://www.nseindia.com/all-reports-derivatives")
+    for url in urls:
+        try:
+            r = requests.get(url, headers=hdrs, timeout=25)
+            if r.status_code == 200 and r.content[:2] == b"PK":
+                with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                    csv_name = next((n for n in zf.namelist() if n.lower().endswith(".csv")), None)
+                    if not csv_name:
+                        continue
+                    with zf.open(csv_name) as cf:
+                        df = pd.read_csv(cf, low_memory=False)
+                df.columns = [c.strip() for c in df.columns]
+
+                # UDiFF standard columns
+                if "TckrSymb" in df.columns and "OptnTp" in df.columns:
+                    opt_df = df[df["FinInstrmTp"].astype(str).str.upper().isin(["STO", "OPTSTK"])].copy()
+                    opt_df = opt_df[opt_df["OptnTp"].astype(str).str.upper().isin(["CE", "PE"])]
+                    if opt_df.empty:
+                        return None
+
+                    for col in ["StrkPric", "OpnIntrst", "ChngInOpnIntrst", "TtlTradgVol", "UndrlygPric"]:
+                        if col in opt_df.columns:
+                            opt_df[col] = pd.to_numeric(opt_df[col], errors="coerce").fillna(0.0)
+
+                    opt_df["TckrSymb"] = opt_df["TckrSymb"].astype(str).str.strip().str.upper()
+                    opt_df["OptnTp"] = opt_df["OptnTp"].astype(str).str.strip().str.upper()
+                    opt_df["XpryDt"] = opt_df["XpryDt"].astype(str).str.strip()
+
+                    # Keep only nearest active expiry per symbol
+                    fo_map = {}
+                    for sym, grp in opt_df.groupby("TckrSymb"):
+                        expiries = sorted(grp["XpryDt"].unique())
+                        near_exp = expiries[0]
+                        sub = grp[grp["XpryDt"] == near_exp]
+
+                        ce_rows = sub[sub["OptnTp"] == "CE"]
+                        pe_rows = sub[sub["OptnTp"] == "PE"]
+                        tot_ce_oi = float(ce_rows["OpnIntrst"].sum())
+                        tot_pe_oi = float(pe_rows["OpnIntrst"].sum())
+                        if tot_ce_oi <= 0 and tot_pe_oi <= 0:
+                            continue
+
+                        pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 1.0
+                        spot = float(sub["UndrlygPric"].iloc[0]) if "UndrlygPric" in sub.columns else 0.0
+
+                        def pack_strikes(rdf):
+                            out = []
+                            for _, rw in rdf.iterrows():
+                                oi = float(rw["OpnIntrst"])
+                                choi = float(rw["ChngInOpnIntrst"])
+                                if oi <= 0 and choi == 0:
+                                    continue
+                                out.append({
+                                    "k": round(float(rw["StrkPric"]), 2),
+                                    "oi": int(oi),
+                                    "choi": int(choi),
+                                    "v": int(rw["TtlTradgVol"]),
+                                })
+                            return out
+
+                        fo_map[sym] = {
+                            "exp": near_exp,
+                            "spot": round(spot, 2),
+                            "pcr": pcr,
+                            "ce": pack_strikes(ce_rows),
+                            "pe": pack_strikes(pe_rows),
+                        }
+                    if fo_map:
+                        print(f"F&O Option Chain Bhavcopy loaded ({dt_obj.strftime('%Y-%m-%d')}): {len(fo_map)} F&O stocks")
+                        return fo_map
+        except Exception as e:
+            print(f"F&O Bhavcopy warning ({yyyymmdd}): {e}")
+    return None
+
+
+def update_fo_oi_cache():
+    cache = load_json(FO_OI_CACHE, {})
+    now = datetime.now(IST)
+    today_key = now.strftime("%Y-%m-%d")
+
+    # Reuse if already fetched for latest trading day
+    if cache.get("date") == today_key and len(cache.get("stocks", {})) > 50:
+        return cache
+    if cache.get("date") and len(cache.get("stocks", {})) > 50:
+        try:
+            cached_dt = datetime.strptime(cache["date"], "%Y-%m-%d").replace(tzinfo=IST)
+            # On weekends or before 6:30 PM on weekdays, Friday's / yesterday's cache is already fresh
+            if now.weekday() >= 5 and (now - cached_dt).days <= 3:
+                return cache
+            if now.weekday() < 5 and (now.hour < 18 or (now.hour == 18 and now.minute < 30)) and (now - cached_dt).days <= 1:
+                return cache
+        except Exception:
+            pass
+
+    for back in range(0, 10):
+        dt = now - timedelta(days=back)
+        if dt.weekday() >= 5:
+            continue
+        if back == 0 and (now.hour < 18 or (now.hour == 18 and now.minute < 30)):
+            continue
+        date_key = dt.strftime("%Y-%m-%d")
+        if cache.get("date") == date_key and len(cache.get("stocks", {})) > 50:
+            return cache
+        fo_map = _fetch_single_fo_bhavcopy(dt)
+        if fo_map:
+            new_cache = {"date": date_key, "updated_at": now.isoformat(), "stocks": fo_map}
+            save_json(FO_OI_CACHE, new_cache)
+            return new_cache
+        time.sleep(0.3)
+
+    return cache
+
+
+def get_symbol_fo_oi_summary(symbol, cmp, fo_cache=None):
+    """Returns PCR + Top PE Support & CE Resistance strikes with Silent/Aggressive buildup tags."""
+    if fo_cache is None:
+        fo_cache = load_json(FO_OI_CACHE, {})
+    rec = fo_cache.get("stocks", {}).get(symbol.upper())
+    if not rec:
+        return None
+
+    ref_p = float(cmp or rec.get("spot") or 0)
+    if ref_p <= 0:
+        return None
+
+    def pick_best_strike(rows, side):
+        if not rows:
+            return None
+        # Focus on strikes within +/-15% of CMP
+        near = [r for r in rows if ref_p * 0.85 <= r["k"] <= ref_p * 1.15]
+        if side == "PE":
+            pref = [r for r in near if r["k"] <= ref_p * 1.03] or near or rows
+        else:
+            pref = [r for r in near if r["k"] >= ref_p * 0.97] or near or rows
+
+        # Primary wall = highest total OI; Active buildup = highest positive chg_oi
+        wall = max(pref, key=lambda x: x["oi"])
+        pos_adds = [r for r in pref if r["choi"] > 0]
+        top_add = max(pos_adds, key=lambda x: x["choi"]) if pos_adds else wall
+
+        # Pick the strike with strong fresh buildup if it has meaningful OI, else primary OI wall
+        chosen = top_add if (top_add["oi"] >= wall["oi"] * 0.40 and top_add["choi"] > 0) else wall
+        label, pct_chg = _classify_oi_buildup(chosen["oi"], chosen["choi"], chosen["v"], side)
+        strike_str = f"₹{int(chosen['k'])}" if chosen["k"] == int(chosen["k"]) else f"₹{chosen['k']}"
+        return {
+            "strike": chosen["k"],
+            "strike_str": strike_str,
+            "oi": chosen["oi"],
+            "chg_oi": chosen["choi"],
+            "pct_chg": pct_chg,
+            "buildup_type": label,
+        }
+
+    pe_best = pick_best_strike(rec.get("pe", []), "PE")
+    ce_best = pick_best_strike(rec.get("ce", []), "CE")
+    pcr = float(rec.get("pcr", 1.0))
+    pcr_mood = "Bullish" if pcr >= 1.1 else ("Bearish" if pcr <= 0.75 else "Neutral")
+
+    return {
+        "fo_date": fo_cache.get("date", ""),
+        "expiry": rec.get("exp", ""),
+        "pcr": pcr,
+        "pcr_mood": pcr_mood,
+        "pe_support": pe_best,
+        "ce_resistance": ce_best,
+    }
+
+
+def format_fo_oi_line(fo_oi):
+    if not fo_oi:
+        return ""
+    lines = [
+        f"⛓️ <b>F&amp;O Option Chain OI ({esc(fo_oi['expiry'])} | PCR: {fo_oi['pcr']} — {esc(fo_oi['pcr_mood'])}):</b>"
+    ]
+    pe = fo_oi.get("pe_support")
+    ce = fo_oi.get("ce_resistance")
+    if pe:
+        lines.append(
+            f"   • <b>PE Support:</b> {esc(pe['strike_str'])} PE "
+            f"({fmt_oi_num(pe['chg_oi'])} OI / {pe['pct_chg']:+.0f}% | <b>{esc(pe['buildup_type'])}</b>)"
+        )
+    if ce:
+        lines.append(
+            f"   • <b>CE Resistance:</b> {esc(ce['strike_str'])} CE "
+            f"({fmt_oi_num(ce['chg_oi'])} OI / {ce['pct_chg']:+.0f}% | <b>{esc(ce['buildup_type'])}</b>)"
+        )
+    return "\n".join(lines) + "\n"
 
 
 # ================== FULL PRICE ACTION & TRENDLINE ENGINE ==================
@@ -688,7 +910,6 @@ def fetch_fundamentals(symbol, tk_obj=None):
 
 
 def evaluate_weekly_stage2_df(df_w, bench):
-    """Evaluates Stage-2 + Green/Red Volume Trap (with ITCHOTELS Green-Breakout Override) + Patterns."""
     if df_w is None or len(df_w) < 35:
         return None
     df_w = df_w.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
@@ -718,7 +939,6 @@ def evaluate_weekly_stage2_df(df_w, bench):
     base_depth_pct = ((base_high - base_low) / base_high) * 100.0 if base_high > 0 else 50.0
     base_breakout = cmp >= base_high * 0.985
 
-    # GREEN vs RED WEEKLY VOLUME EXPANSION (With Latest-Week Strong Green Breakout Override!)
     avg_vol_20w = float(df_w["Volume"].iloc[-22:-2].mean())
     last2 = df_w.iloc[-2:]
     green_vols = []
@@ -741,8 +961,6 @@ def evaluate_weekly_stage2_df(df_w, bench):
             if idx_pos == len(last2) - 1 and v_ratio >= 1.25 and ((bo - bc) / max(bo, 1e-6)) >= 0.015:
                 red_vol_trap = True
 
-    # Override: if the LATEST weekly bar is a decisive GREEN breakout candle above prior week high,
-    # ignore any prior week red shakeout bar (fixes ITCHOTELS 10.81x green breakout false block!)
     last_o, last_h, last_l, last_v = float(last["Open"]), float(last["High"]), float(last["Low"]), float(last["Volume"])
     last_c_pos = (cmp - last_l) / max(last_h - last_l, 1e-6)
     last_v_ratio = (last_v / avg_vol_20w) if avg_vol_20w > 0 else 1.0
@@ -1561,17 +1779,18 @@ def slim_stage2_for_ai(st2):
     return out
 
 
-def analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, stage2=None, is_weekend_deep=False):
+def analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, stage2=None, fo_oi=None, is_weekend_deep=False):
     ctx = "Weekend High-Impact Catalyst Deep Analysis for Monday Open" if is_weekend_deep else "Live/After-Market Filing Alert"
     prompt = f"""
-You are a senior Indian Equity Momentum & Price Action Analyst tracking Nifty 500 & F&O stocks ({ctx}).
-Analyze this corporate announcement + Daily technicals + Detected Price Action Patterns + Weekly Stage-2/RS/Fundamentals + Bhavcopy Delivery strictly:
+You are a senior Indian Equity Momentum, Options OI & Price Action Analyst tracking Nifty 500 & F&O stocks ({ctx}).
+Analyze this corporate announcement + Daily technicals + Price Action Patterns + Weekly Stage-2/RS/Fundamentals + Bhavcopy Delivery + F&O Option Chain OI strictly:
 
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']} | Nifty500: {meta['is_n500']}
 HEADLINE: {headline}
 DAILY TECHNICALS & PATTERNS: {json.dumps(slim_tech_for_ai(tech))}
 WEEKLY STAGE-2, RS & FUNDAMENTALS: {json.dumps(slim_stage2_for_ai(stage2)) if stage2 else "Not available"}
 BHAVCOPY DELIVERY DATA: {json.dumps(deliv) if deliv else "Not available"}
+F&O OPTION CHAIN OI (PE Support / CE Resistance / PCR): {json.dumps(fo_oi) if fo_oi else "Non-F&O / Not available"}
 QUANT BASELINE WIN PROBABILITY: {base_prob}%
 PDF EXCERPT:
 {pdf_text[:9000] if pdf_text else "PDF text unavailable; rely strictly on headline."}
@@ -1579,8 +1798,9 @@ PDF EXCERPT:
 STRICT FILTERING RULES:
 1. REJECT ("pass_alert": false) ONLY if routine subsidiary incorporation with tiny capital, procedural compliance, off-market family transfer, or MoU without binding value.
 2. PASS ("pass_alert": true) for genuine high-impact catalysts: Firm New Order Win, USFDA/Regulatory Approval, Commercial Production Started, Major Capex/Acquisition, Earnings Surprise, Open-Market Promoter Buying, Preferential Warrants, Credit Rating Upgrade.
-3. WARNINGS RULE: Include ONLY genuine RED FLAGS in "warnings" (red_vol_trap, loss-making fundamentals, 5D run-up > 15%, Gap-up > 5%, weak volume < 0.8x, below 30W-MA, or turnover < 5 Cr). Leave [] if clean!
-4. WINNING PROBABILITY: Calibrate realistic "win_probability" (integer 40 to 90) anchored around Quant Baseline {base_prob}%.
+3. If F&O Option Chain OI is available, factor PE Support & CE Resistance strikes into your Stop-Loss/Target and Tanglish notes.
+4. WARNINGS RULE: Include ONLY genuine RED FLAGS in "warnings" (red_vol_trap, loss-making fundamentals, heavy aggressive CE resistance right above CMP, 5D run-up > 15%, Gap-up > 5%, weak volume < 0.8x, below 30W-MA, or turnover < 5 Cr). Leave [] if clean!
+5. WINNING PROBABILITY: Calibrate realistic "win_probability" (integer 40 to 90) anchored around Quant Baseline {base_prob}%.
 
 Return ONLY valid JSON:
 {{
@@ -1598,15 +1818,15 @@ Return ONLY valid JSON:
   "target_2": "Exact Rs level",
   "risk_reward": "e.g. 1:2.4",
   "warnings": ["ONLY real red flags; leave [] if none"],
-  "summary_tanglish": ["Bullet 1 in crisp Tanglish on catalyst", "Bullet 2 on Price Action / Trendline / Weekly Stage-2 & delivery", "Bullet 3 on exact execution plan"]
+  "summary_tanglish": ["Bullet 1 in crisp Tanglish on catalyst", "Bullet 2 on Price Action / Weekly Stage-2 / F&O OI & delivery", "Bullet 3 on exact execution plan"]
 }}
 """
     return call_gemini(prompt, expect_json=True)
 
 
-def analyze_accumulation_with_ai(cand, tech, base_prob, stage2=None):
+def analyze_accumulation_with_ai(cand, tech, base_prob, stage2=None, fo_oi=None):
     prompt = f"""
-You are a senior Institutional Order-Flow & Price Action Strategist for Indian Equities (NSE Nifty 500 & F&O).
+You are a senior Institutional Order-Flow, Options OI & Price Action Strategist for Indian Equities (NSE Nifty 500 & F&O).
 This stock passed our strict NSE Bhavcopy Delivery Volume Scanner AND is trading ABOVE its 50 EMA.
 
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: {cand['meta']['is_fno']}
@@ -1620,9 +1840,10 @@ BHAVCOPY DELIVERY DATA ({cand['bhav_date']}):
 
 DAILY TECHNICALS & PATTERNS: {json.dumps(slim_tech_for_ai(tech))}
 WEEKLY STAGE-2, RS & FUNDAMENTALS: {json.dumps(slim_stage2_for_ai(stage2)) if stage2 else "Not available"}
+F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "Non-F&O / Not available"}
 
 EVALUATION RULES:
-1. Confirm GENUINE SILENT ACCUMULATION (mention Trendline BO / S/R / VCP / W-Pattern / Stage-2 if detected).
+1. Confirm GENUINE SILENT ACCUMULATION (mention Trendline BO / S/R / VCP / W-Pattern / Stage-2 & F&O PE/CE OI buildup if available).
 2. If red distribution volume or poor risk-reward -> set "pass_alert": false.
 3. Calibrate realistic "win_probability" (integer 50 to 90) anchored near {base_prob}%.
 4. Put ONLY real red flags in "warnings" (or [] if clean).
@@ -1641,15 +1862,15 @@ Return ONLY valid JSON:
   "target_2": "Exact Rs level",
   "risk_reward": "e.g. 1:2.5",
   "warnings": ["ONLY real red flags, else []"],
-  "summary_tanglish": ["Bullet 1 on delivery volume buildup", "Bullet 2 on Price Action pattern + Weekly Stage-2 / RS strength", "Bullet 3 on exact entry/SL discipline"]
+  "summary_tanglish": ["Bullet 1 on delivery volume buildup", "Bullet 2 on Price Action + Weekly Stage-2 / F&O OI strength", "Bullet 3 on exact entry/SL discipline"]
 }}
 """
     return call_gemini(prompt, expect_json=True)
 
 
-def analyze_stage2_with_ai(meta, st2, deliv, base_prob):
+def analyze_stage2_with_ai(meta, st2, deliv, base_prob, fo_oi=None):
     prompt = f"""
-You are a master Stan Weinstein Stage-2 & Price Action Positional Strategist for NSE Nifty 500 & F&O stocks.
+You are a master Stan Weinstein Stage-2, Options OI & Price Action Positional Strategist for NSE Nifty 500 & F&O stocks.
 This stock passed ALL strict sniper gates:
 - 30-Week MA Rising & Price Above 30W-MA
 - GREEN Weekly Volume Expansion (NO red distribution trap!)
@@ -1662,6 +1883,8 @@ WEEKLY STAGE-2, PATTERNS & FUNDAMENTALS:
 {json.dumps(slim_stage2_for_ai(st2))}
 LATEST BHAVCOPY DELIVERY DATA:
 {json.dumps(deliv) if deliv else "Not available"}
+F&O OPTION CHAIN OI:
+{json.dumps(fo_oi) if fo_oi else "Non-F&O / Not available"}
 QUANT BASELINE WIN PROBABILITY: {base_prob}%
 
 EVALUATION RULES:
@@ -1683,7 +1906,7 @@ Return ONLY valid JSON:
   "target_2": "Exact Rs level (Positional)",
   "risk_reward": "e.g. 1:2.8",
   "warnings": ["ONLY real red flags, else []"],
-  "summary_tanglish": ["Bullet 1 on 30-Week MA & detected Price Action / Trendline breakout", "Bullet 2 on Green Volume, Relative Strength vs Nifty 500 & Profitable Growth", "Bullet 3 on Positional holding plan & Weekly SL rule"]
+  "summary_tanglish": ["Bullet 1 on 30-Week MA & detected Price Action / Trendline breakout", "Bullet 2 on Green Volume, Relative Strength, F&O OI & Profitable Growth", "Bullet 3 on Positional holding plan & Weekly SL rule"]
 }}
 """
     return call_gemini(prompt, expect_json=True)
@@ -1702,17 +1925,21 @@ def run_test_mode():
     )
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
     latest_bhav = sorted(bhav_days.keys(), reverse=True)[0] if bhav_days else "None"
+    fo_cache = update_fo_oi_cache()
+    fo_cnt = len(fo_cache.get("stocks", {}))
+    fo_dt = fo_cache.get("date", "None")
 
-    ai_ping = call_gemini("Reply in 1 short Tanglish line: Full Confluence + Price Action + Stage-2 Sniper Bot ready!", expect_json=False)
+    ai_ping = call_gemini("Reply in 1 short Tanglish line: Full F&O OI + Price Action + Stage-2 Sniper Bot ready!", expect_json=False)
     ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
 
     chart_file = "/tmp/test_chart.png"
     tech = analyze_technicals_and_plot("RELIANCE", chart_path=chart_file)
     st2 = get_symbol_stage2_and_fundamentals("RELIANCE")
     rel_deliv = get_symbol_delivery_summary("RELIANCE", bhav_days)
+    rel_oi = get_symbol_fo_oi_summary("RELIANCE", tech["cmp"] if tech else 0, fo_cache)
     base_prob = compute_base_win_prob(tech, rel_deliv, 7.5, stage2=st2)
 
-    all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech) and len(bhav_days) >= 2
+    all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech) and len(bhav_days) >= 2 and fo_cnt > 50
     header = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
 
     report = (
@@ -1722,8 +1949,10 @@ def run_test_mode():
         f"• <b>Nifty 500 + F&amp;O Mapped:</b> {len(universe)} stocks (F&amp;O: {fno_cnt})\n"
         f"• <b>News Feeds:</b> NSE RSS: {stats['nse_rss']} | BSE RSS: {stats['bse_rss']} (Matched: {len(filings)})\n"
         f"• <b>NSE Bhavcopy Cache:</b> {len(bhav_days)} trading days (Latest: {latest_bhav})\n"
+        f"• <b>F&amp;O Option Chain Cache:</b> {fo_cnt} stocks (Latest: {fo_dt})\n"
         f"• <b>Gemini AI:</b> {esc(ai_status)}\n"
         f"{format_patterns_line(tech.get('pa') if tech else None)}"
+        f"{format_fo_oi_line(rel_oi)}"
         f"{format_stage2_booster_line(st2)}"
         f"• <b>RELIANCE Sample:</b> CMP ₹{tech['cmp'] if tech else 'Err'} | Win Prob: <b>{base_prob}%</b>"
     )
@@ -1743,6 +1972,7 @@ def run_live_mode():
         return
 
     bhav_days = load_json(BHAV_CACHE, {}).get("days", {})
+    fo_cache = load_json(FO_OI_CACHE, {})
     db = load_json(DB_FILE, default_db())
     sent_set = set(db.get("sent_ids", []))
     sent_sym_days = set(db.get("sent_sym_days", []))
@@ -1795,9 +2025,10 @@ def run_live_mode():
             sent_set.add(fid)
             continue
 
+        fo_oi = get_symbol_fo_oi_summary(meta["symbol"], tech["cmp"], fo_cache) if meta["is_fno"] else None
         base_prob = compute_base_win_prob(tech, deliv, 7.5, is_super_pick=is_super, stage2=st2)
         pdf_text, pdf_url = extract_pdf_text(f["pdf_url"])
-        ai = analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, stage2=st2)
+        ai = analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, stage2=st2, fo_oi=fo_oi)
         sent_set.add(fid)
 
         if not ai or not ai.get("pass_alert") or float(ai.get("score", 0)) < 7.0:
@@ -1820,6 +2051,7 @@ def run_live_mode():
             if deliv else ""
         )
         pa_line = format_patterns_line(tech.get("pa"))
+        oi_line = format_fo_oi_line(fo_oi)
         st2_line = format_stage2_booster_line(st2)
         warns = [w for w in ai.get("warnings", []) if str(w).strip()] + gate_warns
         warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in dict.fromkeys(warns)]) if warns else "✅ No major red flags"
@@ -1837,6 +2069,7 @@ def run_live_mode():
             f"<b>Order/Impact:</b> {esc(ai.get('order_impact', 'N/A'))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
             f"<b>Source/Time:</b> {esc(f['source'])} | {esc(f['time'])}\n"
             f"{deliv_line}"
+            f"{oi_line}"
             f"{pa_line}"
             f"{st2_line}"
             f"📊 <b>Chart:</b> {esc(tech['structure'])} | 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | VWAP(15m): ₹{tech['vwap_15m'] or 'N/A'}\n\n"
@@ -1901,10 +2134,6 @@ def run_live_mode():
 
 # ================== MONDAY MORNING WEEKLY MASTER BUY LIST ==================
 def run_monday_master_buy_list(cues_block, cues_data):
-    """
-    Combines Bhavcopy Accumulation + Weekly Stage-2 + Sunday Digest + Recent Live News
-    to generate ONE crisp actionable Weekly Buy List every Monday 8:30 AM (auto-tracked for Saturday).
-    """
     print("Generating Monday Weekly Master Buy List (Multi-Engine Confluence)...")
     now = datetime.now(IST)
     today_key = now.strftime("%Y-%m-%d")
@@ -1913,6 +2142,7 @@ def run_monday_master_buy_list(cues_block, cues_data):
     universe = get_universe_map()
     _, by_sym, _ = build_lookup_tables(universe)
     bhav_days = load_json(BHAV_CACHE, {}).get("days", {})
+    fo_cache = update_fo_oi_cache()
     db = load_json(DB_FILE, default_db())
 
     eng_short = {
@@ -1922,7 +2152,6 @@ def run_monday_master_buy_list(cues_block, cues_data):
         "LIVE_NEWS": "LIVE-NEWS",
     }
 
-    # 1. Gather all recent picks from picks_tracker (last 4 days)
     agg = {}
     for p in db.get("picks_tracker", []):
         st = p.get("source_type", "")
@@ -1947,7 +2176,6 @@ def run_monday_master_buy_list(cues_block, cues_data):
         if p.get("note"):
             item["notes"].append(p["note"])
 
-        # Prefer cleaner swing/positional levels from Stage-2 or Accumulation
         src_prio = {"STAGE2_WEEKLY": 4, "ACCUMULATION": 3, "WEEKEND_DIGEST": 2, "LIVE_NEWS": 1}.get(st, 0)
         if src_prio >= item["priority_src"]:
             item["priority_src"] = src_prio
@@ -1956,7 +2184,6 @@ def run_monday_master_buy_list(cues_block, cues_data):
             item["t1"] = p["t1"]
             item["trade_type"] = p.get("trade_type", "SWING")
 
-    # 2. Cross-check Top-10 scan leaderboards (catches multi-engine overlaps like AXISBANK #6 + #6!)
     scan_overlap_counts = {}
     for eng_key, sc_info in db.get("recent_scans", {}).items():
         if eng_key not in eng_short or sc_info.get("date", "") < cutoff_4d:
@@ -1968,7 +2195,6 @@ def run_monday_master_buy_list(cues_block, cues_data):
             if sym in agg:
                 agg[sym]["engines"].add(lbl)
 
-    # Promote any stock that appeared in 2+ Top-10 leaderboards even if not in Top 5 deep picks
     for sym, eng_set in scan_overlap_counts.items():
         if len(eng_set) >= 2 and sym not in agg and sym in by_sym:
             tech_q = analyze_technicals_and_plot(sym, chart_path=None)
@@ -1995,14 +2221,11 @@ def run_monday_master_buy_list(cues_block, cues_data):
         )
         return
 
-    # 3. Calculate Confluence-Boosted Final Win Probability & Rank
     ranked = []
     for sym, item in agg.items():
         n_eng = len(item["engines"])
-        # Multi-engine confluence boost!
         boost = 10 if n_eng >= 3 else (6 if n_eng == 2 else 0)
         final_prob = int(min(92, item["best_prob"] + boost))
-        # Filter out low-conviction single-engine picks below 68%
         if n_eng == 1 and final_prob < 68:
             continue
         item["n_eng"] = n_eng
@@ -2015,6 +2238,21 @@ def run_monday_master_buy_list(cues_block, cues_data):
 
     super_picks = [x for x in final_picks if x["n_eng"] >= 2]
     top_singles = [x for x in final_picks if x["n_eng"] == 1]
+
+    def compact_oi_str(sym, entry_p, is_fno):
+        if not is_fno:
+            return ""
+        oi = get_symbol_fo_oi_summary(sym, entry_p, fo_cache)
+        if not oi:
+            return ""
+        pe = oi.get("pe_support")
+        ce = oi.get("ce_resistance")
+        parts = [f"PCR {oi['pcr']}"]
+        if pe:
+            parts.append(f"PE {pe['strike_str']} ({pe['buildup_type'].split()[0]} {pe['buildup_type'].split()[1]})")
+        if ce:
+            parts.append(f"CE {ce['strike_str']} ({ce['buildup_type'].split()[0]} {ce['buildup_type'].split()[1]})")
+        return f"\n   ⛓️ {' | '.join(parts)}"
 
     lines = [
         f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>",
@@ -2029,10 +2267,11 @@ def run_monday_master_buy_list(cues_block, cues_data):
             eng_str = " + ".join(sorted(sp["engines"]))
             risk = max(sp["entry"] - sp["sl"], 0.01)
             rr = round((sp["t1"] - sp["entry"]) / risk, 1)
+            oi_s = compact_oi_str(sp["symbol"], sp["entry"], sp["is_fno"])
             lines.append(
                 f"\n{idx}. <b>{esc(sp['symbol'])}</b> [{tag}] — <b>{esc(sp['trade_type'])}</b> | 🎲 <b>{sp['final_prob']}%</b>\n"
                 f"   🔗 Matched: <b>{esc(eng_str)}</b>\n"
-                f"   🎯 Buy: <b>₹{sp['entry']}</b> | SL: <b>₹{sp['sl']}</b> | T1: <b>₹{sp['t1']}</b> (R:R 1:{rr})"
+                f"   🎯 Buy: <b>₹{sp['entry']}</b> | SL: <b>₹{sp['sl']}</b> | T1: <b>₹{sp['t1']}</b> (R:R 1:{rr}){oi_s}"
             )
 
     if top_singles:
@@ -2043,13 +2282,13 @@ def run_monday_master_buy_list(cues_block, cues_data):
             eng_str = " + ".join(sorted(tp["engines"]))
             risk = max(tp["entry"] - tp["sl"], 0.01)
             rr = round((tp["t1"] - tp["entry"]) / risk, 1)
+            oi_s = compact_oi_str(tp["symbol"], tp["entry"], tp["is_fno"])
             lines.append(
                 f"\n{idx}. <b>{esc(tp['symbol'])}</b> [{tag}] — <b>{esc(tp['trade_type'])}</b> | 🎲 <b>{tp['final_prob']}%</b>\n"
                 f"   📌 Source: {esc(eng_str)}\n"
-                f"   🎯 Buy: <b>₹{tp['entry']}</b> | SL: <b>₹{tp['sl']}</b> | T1: <b>₹{tp['t1']}</b> (R:R 1:{rr})"
+                f"   🎯 Buy: <b>₹{tp['entry']}</b> | SL: <b>₹{tp['sl']}</b> | T1: <b>₹{tp['t1']}</b> (R:R 1:{rr}){oi_s}"
             )
 
-    # Mood-aware 9:15 AM execution tip
     mood_txt = cues_data.get("mood", "")
     if "CAUTIOUS" in mood_txt:
         exec_tip = "⚠️ Global cues cautious-aa irukkurathala 9:15 AM-la chase pannaatheenga — first 15-min candle / dip-la support hold aana mattum entry edunga."
@@ -2061,20 +2300,11 @@ def run_monday_master_buy_list(cues_block, cues_data):
         f"<i>✅ Indha {len(final_picks)} Monday Master picks auto-logged! Adutha Saturday Scorecard-la idhula evlo Success / evlo Fail nu exact report varum.</i>"
     )
 
-    # Log every Monday Master Buy List stock for Saturday Success/Fail Scorecard
     for fp in final_picks:
         eng_str = "+".join(sorted(fp["engines"]))
         record_pick(
-            db,
-            today_key,
-            fp["symbol"],
-            "MONDAY_MASTER",
-            fp["trade_type"],
-            fp["entry"],
-            fp["sl"],
-            fp["t1"],
-            fp["final_prob"],
-            eng_str,
+            db, today_key, fp["symbol"], "MONDAY_MASTER", fp["trade_type"],
+            fp["entry"], fp["sl"], fp["t1"], fp["final_prob"], eng_str,
         )
 
     save_json(DB_FILE, db)
@@ -2087,7 +2317,6 @@ def run_premarket_mode():
     now = datetime.now(IST)
     cues_block, cues_data = fetch_market_cues()
 
-    # On Mondays (and Sunday manual preview), send the Weekly Master Buy List!
     if now.weekday() in (0, 6):
         run_monday_master_buy_list(cues_block, cues_data)
         return
@@ -2137,6 +2366,7 @@ def run_weekend_mode():
     universe = get_universe_map()
     _, by_sym, _ = build_lookup_tables(universe)
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
+    fo_cache = update_fo_oi_cache()
     acc_cands, _ = scan_silent_accumulation(universe, bhav_days)
     acc_syms = {c["symbol"] for c in acc_cands}
 
@@ -2309,7 +2539,7 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
         for s in strat:
             lines.append(f"• {esc(s)}")
 
-    lines.append("\n👇 <i>Keela Top 5 High-Probability Monday picks-kku Original PDF + Trendline Chart PNG + Exact Entry / SL / T1 / T2 varuthu...</i>")
+    lines.append("\n👇 <i>Keela Top 5 High-Probability Monday picks-kku Original PDF + Trendline Chart PNG + F&amp;O OI + Exact Entry / SL / T1 / T2 varuthu...</i>")
     send_telegram_text("\n".join(lines))
     time.sleep(1.5)
 
@@ -2328,11 +2558,12 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
         if not tech:
             continue
 
+        fo_oi = get_symbol_fo_oi_summary(sym, tech["cmp"], fo_cache) if meta["is_fno"] else None
         pdf_url = filing.get("pdf_url", "")
         pdf_text, verified_pdf_url = extract_pdf_text(pdf_url)
         headline = filing.get("headline") or rp["item"].get("catalyst", "")
         base_prob = compute_base_win_prob(tech, dlv, 7.6, is_super_pick=is_super, stage2=st2)
-        ai = analyze_filing_with_ai(meta, headline, pdf_text, tech, dlv, base_prob, stage2=st2, is_weekend_deep=True)
+        ai = analyze_filing_with_ai(meta, headline, pdf_text, tech, dlv, base_prob, stage2=st2, fo_oi=fo_oi, is_weekend_deep=True)
 
         if ai:
             raw_prob = parse_win_prob(ai.get("win_probability"), rp["win_prob"])
@@ -2373,6 +2604,7 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
             f"(<b>{dlv['deliv_qty_ratio']}x</b> 5D avg | ₹{dlv['deliv_val_cr']} Cr)\n"
             if dlv else ""
         )
+        oi_line = format_fo_oi_line(fo_oi)
         pa_line = format_patterns_line(tech.get("pa"))
         st2_line = format_stage2_booster_line(st2)
         warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Monday setup"
@@ -2389,6 +2621,7 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"<b>Catalyst/Impact:</b> {esc(impact_txt)} ({esc(firm_txt)})\n"
             f"{deliv_line}"
+            f"{oi_line}"
             f"{pa_line}"
             f"{st2_line}"
             f"📊 <b>Stats:</b> 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | EMA20: ₹{tech['ema20']} | EMA50: ₹{tech['ema50']}\n\n"
@@ -2431,6 +2664,7 @@ def run_accumulation_mode():
         return
 
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
+    fo_cache = update_fo_oi_cache()
     if len(bhav_days) < 2:
         send_telegram_text("⚠️ <b>Bhavcopy Scanner:</b> NSE Bhavcopy data fetch aagala (holiday or NSE delay). Later try pannunga.")
         return
@@ -2482,7 +2716,7 @@ def run_accumulation_mode():
         )
     if skipped_downtrend:
         lines.append(f"\n🛡️ <i>Auto-Skipped (Below 50 EMA / Red Vol): {', '.join(skipped_downtrend)}</i>")
-    lines.append("\n👇 <i>Keela Top High-Conviction picks-kku Trendline Chart + Weekly Stage-2 / RS Check + Entry / SL / Targets varuthu...</i>")
+    lines.append("\n👇 <i>Keela Top High-Conviction picks-kku Trendline Chart + F&amp;O OI + Weekly Stage-2 / RS Check + Entry / SL / Targets varuthu...</i>")
     send_telegram_text("\n".join(lines))
     time.sleep(1.5)
 
@@ -2497,9 +2731,10 @@ def run_accumulation_mode():
         if not tech:
             continue
 
+        fo_oi = get_symbol_fo_oi_summary(sym, tech["cmp"], fo_cache) if cand["meta"]["is_fno"] else None
         st2 = get_symbol_stage2_and_fundamentals(sym)
         base_prob = compute_base_win_prob(tech, cand, 7.2, stage2=st2)
-        ai = analyze_accumulation_with_ai(cand, tech, base_prob, stage2=st2)
+        ai = analyze_accumulation_with_ai(cand, tech, base_prob, stage2=st2, fo_oi=fo_oi)
         if not ai or not ai.get("pass_alert") or float(ai.get("score", 0)) < 6.5:
             continue
 
@@ -2509,6 +2744,7 @@ def run_accumulation_mode():
         tag = "F&O + Nifty 500" if cand["meta"]["is_fno"] else "Nifty 500"
         mcap_val = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
         mcap_txt = f"₹{mcap_val:,.0f} Cr" if mcap_val else "N/A"
+        oi_line = format_fo_oi_line(fo_oi)
         pa_line = format_patterns_line(tech.get("pa"))
         st2_line = format_stage2_booster_line(st2)
         warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + gate_warns))
@@ -2527,6 +2763,7 @@ def run_accumulation_mode():
             f"• <b>Delivery %:</b> {cand['deliv_pct']}% (5D Avg: {cand['avg_5d_deliv_pct']}%)\n"
             f"• <b>Delivery Qty Buildup:</b> <b>{cand['deliv_qty_ratio']}x</b> ({cand['deliv_qty']:,} shares)\n"
             f"• <b>Delivery Value:</b> <b>₹{cand['deliv_val_cr']} Cr</b> | 3D Streak: {cand['buildup_3d_streak']}/3 days\n"
+            f"{oi_line}"
             f"{pa_line}"
             f"{st2_line}"
             f"• <b>Chart Structure:</b> {esc(tech['structure'])} | 1D: {cand['chg_1d_pct']:+.1f}% | 5D: {tech['runup_5d_pct']:+.1f}%\n\n"
@@ -2573,6 +2810,7 @@ def run_stage2_weekly_mode():
 
     bench = get_benchmark_weekly()
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
+    fo_cache = update_fo_oi_cache()
     db = load_json(DB_FILE, default_db())
 
     batch_size = 80
@@ -2726,7 +2964,7 @@ def run_stage2_weekly_mode():
         if blocked_loss:
             lines.append(f"🛡️ <i>Auto-Blocked Loss-Making: {esc(', '.join(blocked_loss[:8]))}</i>")
 
-    lines.append("\n👇 <i>Keela Top 5 Sniper Picks-kku Weekly Chart (30W-MA + Slanted Trendlines) + BUY/WAIT Verdict + Entry / SL / Targets varuthu...</i>")
+    lines.append("\n👇 <i>Keela Top 5 Sniper Picks-kku Weekly Chart (30W-MA + Slanted Trendlines) + F&amp;O OI + BUY/WAIT Verdict + Entry / SL / Targets varuthu...</i>")
     send_telegram_text("\n".join(lines))
     time.sleep(1.5)
 
@@ -2742,7 +2980,8 @@ def run_stage2_weekly_mode():
         if df_w is None:
             continue
 
-        ai = analyze_stage2_with_ai(meta, st2, dlv, h["est_win_prob"])
+        fo_oi = get_symbol_fo_oi_summary(sym, st2["cmp"], fo_cache) if meta["is_fno"] else None
+        ai = analyze_stage2_with_ai(meta, st2, dlv, h["est_win_prob"], fo_oi=fo_oi)
         if not ai or not ai.get("pass_alert") or float(ai.get("score", 0)) < 6.5:
             continue
 
@@ -2758,6 +2997,7 @@ def run_stage2_weekly_mode():
         rev_s = f"{st2['rev_growth_pct']:+.1f}%" if st2.get("rev_growth_pct") is not None else "N/A"
         eps_s = f"{st2['eps_growth_pct']:+.1f}%" if st2.get("eps_growth_pct") is not None else "N/A"
         roe_s = f"{st2['roe_pct']:.1f}%" if st2.get("roe_pct") is not None else "N/A"
+        oi_line = format_fo_oi_line(fo_oi)
         pa_line = format_patterns_line(st2.get("pa"))
         dlv_line = (
             f"• <b>Latest Bhavcopy Delivery:</b> {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x | ₹{dlv['deliv_val_cr']} Cr)\n"
@@ -2781,6 +3021,7 @@ def run_stage2_weekly_mode():
             f"📈 <b>{esc(sym)} — WEEKLY STAGE-2 POSITIONAL PLAN</b>\n"
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"{pa_line}"
+            f"{oi_line}"
             f"• <b>30-Week MA:</b> ₹{st2['ma30_w']} (Rising ✅ | +{st2['dist_ma30_pct']}% above MA)\n"
             f"• <b>Base Breakout Level:</b> ₹{st2['base_high']} | Green Weekly Vol: <b>{st2['vol_exp_w']}x</b>\n"
             f"• <b>Relative Strength ({st2['bench_label']}):</b> 3M: <b>{st2['rs_3m_pct']:+.1f}%</b> | 6M: <b>{st2['rs_6m_pct']:+.1f}%</b>\n"
@@ -2854,7 +3095,6 @@ def run_weekly_review_mode():
             continue
 
         pick_dt = pd.Timestamp(p["date"])
-        # Monday Master list is sent at 8:30 AM before open -> include Monday's candle (>=)
         if p.get("source_type") == "MONDAY_MASTER":
             after_df = df[df.index >= pick_dt]
         else:
@@ -2907,7 +3147,6 @@ def run_weekly_review_mode():
             "closed": closed, "win_rate": win_rate, "eff_rate": eff_rate, "avg_ret": avg_ret
         }
 
-    # Separate Monday Master Buy List vs Individual Engine Picks (avoids double-counting)
     mon_week = [p for p in tracker if p.get("source_type") == "MONDAY_MASTER" and p.get("date", "") >= week_cutoff]
     mon_all = [p for p in tracker if p.get("source_type") == "MONDAY_MASTER"]
     eng_week = [p for p in tracker if p.get("source_type") != "MONDAY_MASTER" and p.get("date", "") >= week_cutoff]
@@ -2927,7 +3166,6 @@ def run_weekly_review_mode():
         "<i>Monday Master Buy List + All Strategy Engines Real Market Performance:</i>\n",
     ]
 
-    # 1. Dedicated Monday Master Buy List Success / Fail Report
     if mon_week:
         ms = calc_stats(mon_week)
         ma = calc_stats(mon_all)
@@ -2946,7 +3184,6 @@ def run_weekly_review_mode():
             )
         lines.append("\n────────────")
 
-    # 2. All Engines Summary
     lines.extend([
         f"🏆 <b>ALL ENGINES THIS WEEK ({wk['total']} Picks):</b>",
         f"• ✅ Target Hit: <b>{wk['wins']}</b> | ❌ SL Hit: <b>{wk['losses']}</b> | ⏳ Open: <b>{wk['opens']}</b>",
