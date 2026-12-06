@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run mode: test | live | premarket | weekend | accumulation | weekly_review"
+        description: "Run mode: test | live | premarket | weekend | accumulation | stage2_weekly | weekly_review"
         required: true
         default: "test"
         type: choice
@@ -14,6 +14,7 @@ on:
           - premarket
           - weekend
           - accumulation
+          - stage2_weekly
           - weekly_review
 
 permissions:
