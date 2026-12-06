@@ -138,8 +138,15 @@ def default_db():
         "sent_sym_days": [],
         "daily_log": [],
         "weekend_buffer": [],
+        "recent_scans": {},
         "picks_tracker": [],
     }
+
+
+def save_scan_leaderboard(db, engine_key, date_str, symbols):
+    """Saves Top 10 symbols per scan engine so Monday Master List catches cross-engine confluence."""
+    scans = db.setdefault("recent_scans", {})
+    scans[engine_key] = {"date": date_str, "symbols": list(dict.fromkeys([s.upper() for s in symbols]))[:15]}
 
 
 def extract_price_near(text, ref_cmp, fallback):
@@ -232,7 +239,6 @@ def parse_win_prob(ai_val, fallback):
 
 
 def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode=False):
-    """Hard deterministic BUY / WAIT / AVOID verdict + capped win probability."""
     reasons = []
     if is_weekly_mode and stage2:
         if stage2.get("red_vol_trap"):
@@ -263,19 +269,33 @@ def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode
 
 def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, win_prob, note=""):
     tracker = db.setdefault("picks_tracker", [])
+    cur_dt = datetime.strptime(date_str, "%Y-%m-%d")
     for p in tracker:
-        if p.get("date") == date_str and p.get("symbol") == symbol and p.get("source_type") == source_type:
-            p.update({
-                "entry": round(float(entry), 2),
-                "sl": round(float(sl), 2),
-                "t1": round(float(t1), 2),
-                "win_prob": int(win_prob),
-            })
-            return
+        if p.get("symbol") == symbol and p.get("source_type") == source_type:
+            # Exact date match, OR within 3 days for MONDAY_MASTER (prevents Sun test + Mon live dupes)
+            same_day = p.get("date") == date_str
+            near_monday = False
+            if source_type == "MONDAY_MASTER":
+                try:
+                    p_dt = datetime.strptime(p.get("date", "2000-01-01"), "%Y-%m-%d")
+                    near_monday = abs((cur_dt - p_dt).days) <= 3
+                except Exception:
+                    pass
+            if same_day or near_monday:
+                p.update({
+                    "date": date_str,
+                    "trade_type": trade_type,
+                    "entry": round(float(entry), 2),
+                    "sl": round(float(sl), 2),
+                    "t1": round(float(t1), 2),
+                    "win_prob": int(win_prob),
+                    "note": str(note)[:100],
+                })
+                return
     tracker.append({
         "date": date_str,
         "symbol": symbol,
-        "source_type": source_type,
+        "source_type": source_type,  # LIVE_NEWS | ACCUMULATION | WEEKEND_DIGEST | STAGE2_WEEKLY | MONDAY_MASTER
         "trade_type": trade_type,
         "entry": round(float(entry), 2),
         "sl": round(float(sl), 2),
@@ -287,7 +307,7 @@ def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, wi
         "max_gain_pct": 0.0,
         "last_cmp": round(float(entry), 2),
     })
-    db["picks_tracker"] = tracker[-300:]
+    db["picks_tracker"] = tracker[-350:]
 
 
 def send_telegram_text(text):
@@ -361,11 +381,6 @@ def send_chart_and_report(image_path, short_caption, full_report):
 
 # ================== FULL PRICE ACTION & TRENDLINE ENGINE ==================
 def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
-    """
-    Detects S/R zones, Descending Trendline BO, Rising Trendline Support,
-    Ascending Triangle BO, VCP, Cup & Handle / Flat Base, Bull Flag, and W-Pattern.
-    Returns structured dict + safe mplfinance `alines` coordinates.
-    """
     res = {
         "patterns": [],
         "major_support": None,
@@ -400,7 +415,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
     min_p, max_p = float(np.min(lows)), float(np.max(highs))
     plot_start_idx = max(0, n - plot_window)
 
-    # 1. Local Swing Highs & Swing Lows
     sh, sl = [], []
     ord_n = pivot_order
     for i in range(ord_n, n - ord_n):
@@ -409,7 +423,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
         if lows[i] == np.min(lows[i - ord_n:i + ord_n + 1]):
             sl.append((i, lows[i]))
 
-    # 2. Horizontal Major Support & Resistance Clustering (2.5% tolerance)
     def cluster_levels(pivots):
         clusters = []
         for _, p in pivots:
@@ -460,7 +473,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             return True
         return False
 
-    # 3. Descending Trendline (Resistance) & Trendline Breakout
     recent_sh = [p for p in sh if p[0] >= max(0, n - 55)]
     best_desc = None
     for a in range(len(recent_sh)):
@@ -470,7 +482,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             if i2 - i1 < 4 or h2 >= h1 * 0.992:
                 continue
             slope = (h2 - h1) / (i2 - i1)
-            # Check intermediate highs don't pierce trendline excessively
             clean = True
             for k in range(i1 + 1, i2):
                 if highs[k] > (h1 + slope * (k - i1)) * 1.02:
@@ -482,7 +493,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             tl_prev = h1 + slope * ((n - 2) - i1)
             if tl_now <= 0:
                 continue
-            # Valid breakout: CMP crossed above descending trendline recently
             if cmp > tl_now and (prev_close <= tl_prev * 1.03 or cmp <= tl_now * 1.08):
                 best_desc = (i1, h1, slope, tl_now)
             elif best_desc is None and cmp * 0.96 <= tl_now <= cmp * 1.08:
@@ -490,14 +500,13 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
 
     if best_desc:
         i1, h1, slope, tl_now = best_desc
-        add_safe_aline(i1, h1, slope, "#7c3aed")  # Purple descending trendline
+        add_safe_aline(i1, h1, slope, "#7c3aed")
         if cmp > tl_now:
             res["trendline_bo"] = True
             res["patterns"].append(f"Descending Trendline BO (₹{tl_now:.1f})")
         else:
             res["patterns"].append(f"Near Trendline Resistance (₹{tl_now:.1f})")
 
-    # 4. Rising Trendline Support
     recent_sl = [p for p in sl if p[0] >= max(0, n - 55)]
     best_rise = None
     for a in range(len(recent_sl)):
@@ -520,12 +529,11 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
 
     if best_rise:
         i1, l1, slope, rtl_now = best_rise
-        add_safe_aline(i1, l1, slope, "#0d9488")  # Teal rising trendline
+        add_safe_aline(i1, l1, slope, "#0d9488")
         if rtl_now * 0.99 <= cmp <= rtl_now * 1.06:
             res["rising_tl_support"] = True
             res["patterns"].append(f"Rising Trendline Support (₹{rtl_now:.1f})")
 
-    # 5. Ascending Triangle BO (Flat top highs + Higher lows)
     if len(recent_sh) >= 2 and len(recent_sl) >= 2:
         h_last2 = [p[1] for p in recent_sh[-2:]]
         l_last2 = [p[1] for p in recent_sl[-2:]]
@@ -535,7 +543,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             res["asc_triangle"] = True
             res["patterns"].append(f"Ascending Triangle BO (₹{max(h_last2):.1f})")
 
-    # 6. VCP (Volatility Contraction Pattern — narrowing left-to-right depths)
     if n >= 24:
         s1_h, s1_l = np.max(highs[-24:-16]), np.min(lows[-24:-16])
         s2_h, s2_l = np.max(highs[-16:-8]), np.min(lows[-16:-8])
@@ -547,7 +554,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             res["vcp"] = True
             res["patterns"].append("VCP Tight Squeeze")
 
-    # 7. Cup & Handle / Flat Base
     if n >= 22:
         cup_h, cup_l = np.max(highs[-22:-5]), np.min(lows[-22:-5])
         han_h, han_l = np.max(highs[-5:-1]), np.min(lows[-5:-1])
@@ -557,7 +563,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             res["cup_handle"] = True
             res["patterns"].append("Cup & Handle / Flat Base")
 
-    # 8. Bull Flag (Strong pole + low-vol tight pullback)
     if n >= 16:
         pole_start = closes[-14]
         pole_peak = np.max(highs[-12:-4])
@@ -570,7 +575,6 @@ def detect_price_action_patterns(df, plot_window=65, pivot_order=3):
             res["bull_flag"] = True
             res["patterns"].append("Bull Flag Pullback")
 
-    # 9. W-Pattern (Double Bottom)
     w_len = min(n - 1, 28)
     if w_len >= 18:
         w_lows = lows[-(w_len + 1):-1]
@@ -629,7 +633,6 @@ def get_benchmark_weekly():
 
 
 def fetch_fundamentals(symbol, tk_obj=None):
-    """Fetches YoY Growth + strict Profitability / ROE Gate (rejects loss-making firms)."""
     try:
         tk = tk_obj or yf.Ticker(f"{symbol}.NS")
         info = tk.info or {}
@@ -654,7 +657,6 @@ def fetch_fundamentals(symbol, tk_obj=None):
             or (t_eps is not None and float(t_eps) <= 0.0)
         )
 
-        # Must be profitable AND show real top-line or bottom-line growth
         ok = False
         if not is_loss_making:
             if (rev_pct is not None and rev_pct >= 8.0) and (eps_pct is not None and eps_pct >= 5.0):
@@ -686,7 +688,7 @@ def fetch_fundamentals(symbol, tk_obj=None):
 
 
 def evaluate_weekly_stage2_df(df_w, bench):
-    """Evaluates Stan Weinstein Stage-2 + Green/Red Volume Trap + Full Price Action Patterns."""
+    """Evaluates Stage-2 + Green/Red Volume Trap (with ITCHOTELS Green-Breakout Override) + Patterns."""
     if df_w is None or len(df_w) < 35:
         return None
     df_w = df_w.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
@@ -699,6 +701,7 @@ def evaluate_weekly_stage2_df(df_w, bench):
         return None
 
     last = df_w.iloc[-1]
+    prev_bar = df_w.iloc[-2]
     cmp = float(last["Close"])
     ma30 = float(df_w["SMA30"].iloc[-1])
     ma30_prev4 = float(df_w["SMA30"].iloc[-5])
@@ -709,18 +712,18 @@ def evaluate_weekly_stage2_df(df_w, bench):
     stage2_confirmed = above_30w and rising_30w
     dist_from_ma30_pct = ((cmp - ma30) / ma30) * 100.0 if ma30 > 0 else 0.0
 
-    # Stage 1 Base Breakout check
     base_slice = df_w.iloc[-22:-2]
     base_high = float(base_slice["High"].max())
     base_low = float(base_slice["Low"].min())
     base_depth_pct = ((base_high - base_low) / base_high) * 100.0 if base_high > 0 else 50.0
     base_breakout = cmp >= base_high * 0.985
 
-    # GREEN vs RED WEEKLY VOLUME EXPANSION (Blocks EMCURE/MEESHO Red-Bar Traps!)
+    # GREEN vs RED WEEKLY VOLUME EXPANSION (With Latest-Week Strong Green Breakout Override!)
     avg_vol_20w = float(df_w["Volume"].iloc[-22:-2].mean())
     last2 = df_w.iloc[-2:]
     green_vols = []
     red_vol_trap = False
+    max_red_ratio = 0.0
 
     for idx_pos in range(len(last2)):
         bar = last2.iloc[idx_pos]
@@ -732,21 +735,27 @@ def evaluate_weekly_stage2_df(df_w, bench):
         if bc > bo and c_pos >= 0.45:
             green_vols.append(bv)
         elif bc < bo:
-            # Red candle with heavy supply volume -> Distribution Trap!
+            max_red_ratio = max(max_red_ratio, v_ratio)
             if v_ratio >= 1.5 and c_pos <= 0.55:
                 red_vol_trap = True
             if idx_pos == len(last2) - 1 and v_ratio >= 1.25 and ((bo - bc) / max(bo, 1e-6)) >= 0.015:
                 red_vol_trap = True
 
-    last_candle_green = float(last["Close"]) > float(last["Open"])
+    # Override: if the LATEST weekly bar is a decisive GREEN breakout candle above prior week high,
+    # ignore any prior week red shakeout bar (fixes ITCHOTELS 10.81x green breakout false block!)
+    last_o, last_h, last_l, last_v = float(last["Open"]), float(last["High"]), float(last["Low"]), float(last["Volume"])
+    last_c_pos = (cmp - last_l) / max(last_h - last_l, 1e-6)
+    last_v_ratio = (last_v / avg_vol_20w) if avg_vol_20w > 0 else 1.0
+    if cmp > last_o and last_c_pos >= 0.50 and last_v_ratio >= 1.5 and cmp >= float(prev_bar["High"]):
+        red_vol_trap = False
+
+    last_candle_green = cmp > last_o
     raw_vol_exp_w = round(float(last2["Volume"].max()) / avg_vol_20w, 2) if avg_vol_20w > 0 else 1.0
     green_vol_exp_w = round(max(green_vols) / avg_vol_20w, 2) if (green_vols and avg_vol_20w > 0) else 0.0
     avg_wk_turnover_cr = (avg_vol_20w * cmp) / 1e7
 
-    # Full Price Action Patterns (S/R, Trendlines, Triangles, VCP, Cup & Handle, Bull Flag, W-Pattern)
     pa = detect_price_action_patterns(df_w, plot_window=75, pivot_order=3)
 
-    # Relative Strength vs Nifty 500
     c_13w = float(df_w["Close"].iloc[-14]) if len(df_w) >= 14 else cmp
     c_26w = float(df_w["Close"].iloc[-27]) if len(df_w) >= 27 else c_13w
     ret_13w = ((cmp - c_13w) / c_13w) * 100.0 if c_13w > 0 else 0.0
@@ -778,6 +787,7 @@ def evaluate_weekly_stage2_df(df_w, bench):
         "pa": pa,
         "last_candle_green": last_candle_green,
         "red_vol_trap": red_vol_trap,
+        "red_vol_ratio": round(max_red_ratio, 2),
         "vol_exp_w": green_vol_exp_w,
         "raw_vol_exp_w": raw_vol_exp_w,
         "avg_wk_turnover_cr": round(avg_wk_turnover_cr, 1),
@@ -1388,7 +1398,6 @@ def analyze_technicals_and_plot(symbol, chart_path=None, subtitle_tag=""):
     last_close_pos = (cmp - float(last["Low"])) / last_range
     red_vol_trap = (not last_candle_green) and vol_ratio >= 1.8 and last_close_pos <= 0.40
 
-    # Daily Price Action Patterns + Slanted Trendlines
     pa = detect_price_action_patterns(df_d, plot_window=65, pivot_order=4)
 
     mcap_cr = None
@@ -1694,7 +1703,7 @@ def run_test_mode():
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
     latest_bhav = sorted(bhav_days.keys(), reverse=True)[0] if bhav_days else "None"
 
-    ai_ping = call_gemini("Reply in 1 short Tanglish line: Full Price Action + Stage-2 + Bhavcopy Sniper Bot ready!", expect_json=False)
+    ai_ping = call_gemini("Reply in 1 short Tanglish line: Full Confluence + Price Action + Stage-2 Sniper Bot ready!", expect_json=False)
     ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
 
     chart_file = "/tmp/test_chart.png"
@@ -1743,6 +1752,7 @@ def run_live_mode():
 
     filings, _ = fetch_all_announcements(universe, prev_str, today_str, max_pages=3)
     alerts_sent = 0
+    live_pos_syms = []
 
     for f in filings:
         fid = f["id"]
@@ -1844,6 +1854,7 @@ def run_live_mode():
         sent_sym_days.add(sym_day_key)
 
         if "POSITIVE" in str(ai.get("sentiment", "")) and "AVOID" not in action_txt and str(ai.get("trade_type", "")) != "AVOID":
+            live_pos_syms.append(meta["symbol"])
             entry_num = extract_price_near(ai.get("entry_zone"), tech["cmp"], tech["cmp"])
             sl_num = extract_price_near(ai.get("stop_loss"), tech["cmp"], tech["base_sl"])
             t1_num = extract_price_near(ai.get("target_1"), tech["cmp"], tech["base_t1"])
@@ -1875,6 +1886,10 @@ def run_live_mode():
         if alerts_sent >= 5:
             break
 
+    if live_pos_syms:
+        prev_live = db.get("recent_scans", {}).get("LIVE_NEWS", {}).get("symbols", [])
+        save_scan_leaderboard(db, "LIVE_NEWS", today_key, live_pos_syms + prev_live)
+
     cutoff_4d = (now - timedelta(days=4)).strftime("%Y-%m-%d")
     db["weekend_buffer"] = [x for x in wk_buf if x.get("date", "") >= cutoff_4d][-120:]
     db["sent_ids"] = list(sent_set)[-1500:]
@@ -1884,10 +1899,199 @@ def run_live_mode():
     print(f"Live run complete. Alerts sent: {alerts_sent}")
 
 
+# ================== MONDAY MORNING WEEKLY MASTER BUY LIST ==================
+def run_monday_master_buy_list(cues_block, cues_data):
+    """
+    Combines Bhavcopy Accumulation + Weekly Stage-2 + Sunday Digest + Recent Live News
+    to generate ONE crisp actionable Weekly Buy List every Monday 8:30 AM (auto-tracked for Saturday).
+    """
+    print("Generating Monday Weekly Master Buy List (Multi-Engine Confluence)...")
+    now = datetime.now(IST)
+    today_key = now.strftime("%Y-%m-%d")
+    cutoff_4d = (now - timedelta(days=4)).strftime("%Y-%m-%d")
+
+    universe = get_universe_map()
+    _, by_sym, _ = build_lookup_tables(universe)
+    bhav_days = load_json(BHAV_CACHE, {}).get("days", {})
+    db = load_json(DB_FILE, default_db())
+
+    eng_short = {
+        "STAGE2_WEEKLY": "STAGE-2",
+        "ACCUMULATION": "BHAVCOPY",
+        "WEEKEND_DIGEST": "NEWS-WKND",
+        "LIVE_NEWS": "LIVE-NEWS",
+    }
+
+    # 1. Gather all recent picks from picks_tracker (last 4 days)
+    agg = {}
+    for p in db.get("picks_tracker", []):
+        st = p.get("source_type", "")
+        if st not in eng_short or p.get("date", "") < cutoff_4d:
+            continue
+        if p.get("status") == "LOSS":
+            continue
+        sym = p["symbol"].upper()
+        item = agg.setdefault(sym, {
+            "symbol": sym,
+            "engines": set(),
+            "best_prob": 0,
+            "entry": p["entry"],
+            "sl": p["sl"],
+            "t1": p["t1"],
+            "trade_type": p.get("trade_type", "SWING"),
+            "notes": [],
+            "priority_src": 0,
+        })
+        item["engines"].add(eng_short[st])
+        item["best_prob"] = max(item["best_prob"], int(p.get("win_prob", 65)))
+        if p.get("note"):
+            item["notes"].append(p["note"])
+
+        # Prefer cleaner swing/positional levels from Stage-2 or Accumulation
+        src_prio = {"STAGE2_WEEKLY": 4, "ACCUMULATION": 3, "WEEKEND_DIGEST": 2, "LIVE_NEWS": 1}.get(st, 0)
+        if src_prio >= item["priority_src"]:
+            item["priority_src"] = src_prio
+            item["entry"] = p["entry"]
+            item["sl"] = p["sl"]
+            item["t1"] = p["t1"]
+            item["trade_type"] = p.get("trade_type", "SWING")
+
+    # 2. Cross-check Top-10 scan leaderboards (catches multi-engine overlaps like AXISBANK #6 + #6!)
+    scan_overlap_counts = {}
+    for eng_key, sc_info in db.get("recent_scans", {}).items():
+        if eng_key not in eng_short or sc_info.get("date", "") < cutoff_4d:
+            continue
+        lbl = eng_short[eng_key]
+        for sym in sc_info.get("symbols", []):
+            sym = sym.upper()
+            scan_overlap_counts.setdefault(sym, set()).add(lbl)
+            if sym in agg:
+                agg[sym]["engines"].add(lbl)
+
+    # Promote any stock that appeared in 2+ Top-10 leaderboards even if not in Top 5 deep picks
+    for sym, eng_set in scan_overlap_counts.items():
+        if len(eng_set) >= 2 and sym not in agg and sym in by_sym:
+            tech_q = analyze_technicals_and_plot(sym, chart_path=None)
+            if tech_q and tech_q["cmp"] >= tech_q["ema50"] and not tech_q.get("red_vol_trap"):
+                dlv = get_symbol_delivery_summary(sym, bhav_days)
+                bp = compute_base_win_prob(tech_q, dlv, 7.6, is_super_pick=True)
+                agg[sym] = {
+                    "symbol": sym,
+                    "engines": set(eng_set),
+                    "best_prob": bp,
+                    "entry": tech_q["cmp"],
+                    "sl": tech_q["base_sl"],
+                    "t1": tech_q["base_t1"],
+                    "trade_type": "SWING / POSITIONAL",
+                    "notes": [f"Common across {' + '.join(sorted(eng_set))}"],
+                    "priority_src": 3,
+                }
+
+    if not agg:
+        send_telegram_text(
+            f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>\n\n"
+            f"{cues_block}\n\n"
+            "Last 4 days-la Bhavcopy / Stage-2 / Weekend News qualified picks ethuvum illa. Live alerts-a watch pannunga."
+        )
+        return
+
+    # 3. Calculate Confluence-Boosted Final Win Probability & Rank
+    ranked = []
+    for sym, item in agg.items():
+        n_eng = len(item["engines"])
+        # Multi-engine confluence boost!
+        boost = 10 if n_eng >= 3 else (6 if n_eng == 2 else 0)
+        final_prob = int(min(92, item["best_prob"] + boost))
+        # Filter out low-conviction single-engine picks below 68%
+        if n_eng == 1 and final_prob < 68:
+            continue
+        item["n_eng"] = n_eng
+        item["final_prob"] = final_prob
+        item["is_fno"] = bool(by_sym.get(sym, {}).get("is_fno"))
+        ranked.append(item)
+
+    ranked.sort(key=lambda x: (1 if x["n_eng"] >= 2 else 0, x["n_eng"], x["final_prob"]), reverse=True)
+    final_picks = ranked[:6]
+
+    super_picks = [x for x in final_picks if x["n_eng"] >= 2]
+    top_singles = [x for x in final_picks if x["n_eng"] == 1]
+
+    lines = [
+        f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>",
+        "<i>Bhavcopy + Stage-2 Weekly + Weekend News merge panni indha vaarathukkaana Top Actionable Buys:</i>\n",
+        cues_block,
+    ]
+
+    if super_picks:
+        lines.append("\n────────────\n🔥 <b>SUPER CONFLUENCE PICKS (2+ Engines Matched — Highest Prob):</b>")
+        for idx, sp in enumerate(super_picks, 1):
+            tag = "F&amp;O" if sp["is_fno"] else "N500"
+            eng_str = " + ".join(sorted(sp["engines"]))
+            risk = max(sp["entry"] - sp["sl"], 0.01)
+            rr = round((sp["t1"] - sp["entry"]) / risk, 1)
+            lines.append(
+                f"\n{idx}. <b>{esc(sp['symbol'])}</b> [{tag}] — <b>{esc(sp['trade_type'])}</b> | 🎲 <b>{sp['final_prob']}%</b>\n"
+                f"   🔗 Matched: <b>{esc(eng_str)}</b>\n"
+                f"   🎯 Buy: <b>₹{sp['entry']}</b> | SL: <b>₹{sp['sl']}</b> | T1: <b>₹{sp['t1']}</b> (R:R 1:{rr})"
+            )
+
+    if top_singles:
+        lines.append("\n────────────\n✅ <b>TOP HIGH-PROBABILITY PICKS (This Week):</b>")
+        start_i = len(super_picks) + 1
+        for idx, tp in enumerate(top_singles, start_i):
+            tag = "F&amp;O" if tp["is_fno"] else "N500"
+            eng_str = " + ".join(sorted(tp["engines"]))
+            risk = max(tp["entry"] - tp["sl"], 0.01)
+            rr = round((tp["t1"] - tp["entry"]) / risk, 1)
+            lines.append(
+                f"\n{idx}. <b>{esc(tp['symbol'])}</b> [{tag}] — <b>{esc(tp['trade_type'])}</b> | 🎲 <b>{tp['final_prob']}%</b>\n"
+                f"   📌 Source: {esc(eng_str)}\n"
+                f"   🎯 Buy: <b>₹{tp['entry']}</b> | SL: <b>₹{tp['sl']}</b> | T1: <b>₹{tp['t1']}</b> (R:R 1:{rr})"
+            )
+
+    # Mood-aware 9:15 AM execution tip
+    mood_txt = cues_data.get("mood", "")
+    if "CAUTIOUS" in mood_txt:
+        exec_tip = "⚠️ Global cues cautious-aa irukkurathala 9:15 AM-la chase pannaatheenga — first 15-min candle / dip-la support hold aana mattum entry edunga."
+    else:
+        exec_tip = "📌 First 15-min Opening Range / VWAP hold confirm aanathum entry edunga; Gap-up >4% aana pullback-kku wait pannunga."
+
+    lines.append(
+        f"\n────────────\n<b>9:15 AM Execution Rule:</b>\n{exec_tip}\n\n"
+        f"<i>✅ Indha {len(final_picks)} Monday Master picks auto-logged! Adutha Saturday Scorecard-la idhula evlo Success / evlo Fail nu exact report varum.</i>"
+    )
+
+    # Log every Monday Master Buy List stock for Saturday Success/Fail Scorecard
+    for fp in final_picks:
+        eng_str = "+".join(sorted(fp["engines"]))
+        record_pick(
+            db,
+            today_key,
+            fp["symbol"],
+            "MONDAY_MASTER",
+            fp["trade_type"],
+            fp["entry"],
+            fp["sl"],
+            fp["t1"],
+            fp["final_prob"],
+            eng_str,
+        )
+
+    save_json(DB_FILE, db)
+    send_telegram_text("\n".join(lines))
+    print(f"Monday Weekly Master Buy List sent ({len(final_picks)} stocks logged).")
+
+
 # ================== MODE 2: DAILY PRE-MARKET (8:30 AM) ==================
 def run_premarket_mode():
     now = datetime.now(IST)
     cues_block, cues_data = fetch_market_cues()
+
+    # On Mondays (and Sunday manual preview), send the Weekly Master Buy List!
+    if now.weekday() in (0, 6):
+        run_monday_master_buy_list(cues_block, cues_data)
+        return
+
     db = load_json(DB_FILE, default_db())
     recent_dates = {(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(4)}
     items = [x for x in db.get("daily_log", []) if x.get("date") in recent_dates]
@@ -1897,7 +2101,7 @@ def run_premarket_mode():
             f"🌅 <b>PRE-MARKET BRIEF ({now.strftime('%d %b %Y')})</b>\n\n"
             f"{cues_block}\n\n"
             "Nifty 500 &amp; F&amp;O-la netru/inru kaalai high-impact corporate filings ethuvum trigger aagala. "
-            "Bhavcopy Silent Accumulation &amp; Stage-2 Positional watchlist follow pannunga."
+            "Monday Master Buy List &amp; Bhavcopy Accumulation watchlist follow pannunga."
         )
         return
 
@@ -2068,6 +2272,7 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
         })
 
     ranked_positives.sort(key=lambda x: (1 if x["is_super"] else 0, x["win_prob"]), reverse=True)
+    save_scan_leaderboard(db, "WEEKEND_DIGEST", today_key, [x["symbol"] for x in ranked_positives])
 
     lines = [
         f"📅 <b>SUNDAY WEEKEND COMPLETE GAMEPLAN ({fri_str} → {sun_str})</b>\n",
@@ -2260,6 +2465,8 @@ def run_accumulation_mode():
         )
         return
 
+    save_scan_leaderboard(db, "ACCUMULATION", today_key, [c["symbol"] for c in uptrend_cands[:10]])
+
     lines = [
         f"🕵️‍♂️ <b>BHAVCOPY SILENT ACCUMULATION RADAR ({latest_dt})</b>",
         f"<i>Above 50 EMA Uptrend + Smart Money Delivery Buildup ({len(uptrend_cands)} Qualified Stocks):</i>\n"
@@ -2407,10 +2614,9 @@ def run_stage2_weekly_mode():
             if not st2:
                 continue
 
-            # 1. 30-Week MA Rising & Price Above 30W-MA (max +30% distance)
             if not st2["stage2_confirmed"] or not (0.5 <= st2["dist_ma30_pct"] <= 30.0):
                 continue
-            # 2. Must have a valid Price Action trigger (Base BO / Trendline BO / Asc Triangle / VCP / Cup & Handle / Bull Flag / W-Pattern)
+
             pa = st2["pa"]
             has_pattern = (
                 st2["base_breakout"] or pa["trendline_bo"] or pa["asc_triangle"]
@@ -2418,14 +2624,13 @@ def run_stage2_weekly_mode():
             )
             if not has_pattern:
                 continue
-            # 3. Relative Strength Outperforming Nifty 500 & Liquidity
+
             if st2["rs_3m_pct"] < 2.0 or st2["avg_wk_turnover_cr"] < 25.0:
                 continue
 
-            # 4. SNIPER GATE: Block Red-Candle Distribution Volume Traps (e.g. EMCURE / MEESHO)
             if st2["red_vol_trap"] or st2["vol_exp_w"] < 1.2:
-                if st2["raw_vol_exp_w"] >= 1.5 and st2["red_vol_trap"]:
-                    blocked_red_vol.append(f"{sym} ({st2['raw_vol_exp_w']}x Red)")
+                if st2["red_vol_trap"] and st2["red_vol_ratio"] >= 1.25:
+                    blocked_red_vol.append(f"{sym} ({st2['red_vol_ratio']}x Red)")
                 continue
 
             dlv = get_symbol_delivery_summary(sym, bhav_days)
@@ -2465,7 +2670,6 @@ def run_stage2_weekly_mode():
 
     raw_hits.sort(key=lambda x: x["rank_score"], reverse=True)
 
-    # SNIPER GATE 2: Profitable Fundamentals Check on Top 18 (Auto-blocks loss-making companies!)
     qualified = []
     blocked_loss = []
     for h in raw_hits[:18]:
@@ -2493,8 +2697,8 @@ def run_stage2_weekly_mode():
         return
 
     qualified.sort(key=lambda x: (1 if x["st2"]["fundamental_ok"] else 0, x["rank_score"]), reverse=True)
+    save_scan_leaderboard(db, "STAGE2_WEEKLY", today_key, [x["symbol"] for x in qualified[:10]])
 
-    # 1. Leaderboard Overview
     top_ov = qualified[:10]
     lines = [
         f"🏆 <b>WEEKLY STAGE-2 &amp; PRICE ACTION SCANNER ({now.strftime('%d %b %Y')})</b>",
@@ -2526,7 +2730,6 @@ def run_stage2_weekly_mode():
     send_telegram_text("\n".join(lines))
     time.sleep(1.5)
 
-    # 2. Deep Weekly Chart + AI Positional Plan for Top 5
     sent_count = 0
     for h in qualified[:7]:
         if sent_count >= 5:
@@ -2651,9 +2854,13 @@ def run_weekly_review_mode():
             continue
 
         pick_dt = pd.Timestamp(p["date"])
-        after_df = df[df.index > pick_dt]
-        if after_df.empty:
+        # Monday Master list is sent at 8:30 AM before open -> include Monday's candle (>=)
+        if p.get("source_type") == "MONDAY_MASTER":
             after_df = df[df.index >= pick_dt]
+        else:
+            after_df = df[df.index > pick_dt]
+            if after_df.empty:
+                after_df = df[df.index >= pick_dt]
         if after_df.empty:
             continue
 
@@ -2686,8 +2893,6 @@ def run_weekly_review_mode():
 
     save_json(DB_FILE, db)
 
-    week_picks = [p for p in tracker if p.get("date", "") >= week_cutoff]
-
     def calc_stats(items):
         wins = sum(1 for x in items if x["status"] == "WIN")
         losses = sum(1 for x in items if x["status"] == "LOSS")
@@ -2702,8 +2907,14 @@ def run_weekly_review_mode():
             "closed": closed, "win_rate": win_rate, "eff_rate": eff_rate, "avg_ret": avg_ret
         }
 
-    wk = calc_stats(week_picks)
-    all_st = calc_stats(tracker)
+    # Separate Monday Master Buy List vs Individual Engine Picks (avoids double-counting)
+    mon_week = [p for p in tracker if p.get("source_type") == "MONDAY_MASTER" and p.get("date", "") >= week_cutoff]
+    mon_all = [p for p in tracker if p.get("source_type") == "MONDAY_MASTER"]
+    eng_week = [p for p in tracker if p.get("source_type") != "MONDAY_MASTER" and p.get("date", "") >= week_cutoff]
+    eng_all = [p for p in tracker if p.get("source_type") != "MONDAY_MASTER"]
+
+    wk = calc_stats(eng_week)
+    all_st = calc_stats(eng_all)
     src_labels = {
         "WEEKEND_DIGEST": "SUN",
         "ACCUMULATION": "BHAV",
@@ -2713,21 +2924,45 @@ def run_weekly_review_mode():
 
     lines = [
         f"📈 <b>SATURDAY WEEKLY SCORECARD ({now.strftime('%d %b %Y')})</b>",
-        "<i>Sunday Digest + Bhavcopy + Live Swing + Stage-2 Positional real performance:</i>\n",
-        f"🏆 <b>THIS WEEK SUMMARY ({wk['total']} Picks):</b>",
-        f"• ✅ Target Hit (Win): <b>{wk['wins']}</b> | ❌ SL Hit (Loss): <b>{wk['losses']}</b> | ⏳ Open: <b>{wk['opens']}</b>",
+        "<i>Monday Master Buy List + All Strategy Engines Real Market Performance:</i>\n",
+    ]
+
+    # 1. Dedicated Monday Master Buy List Success / Fail Report
+    if mon_week:
+        ms = calc_stats(mon_week)
+        ma = calc_stats(mon_all)
+        lines.extend([
+            f"🎯 <b>MONDAY MASTER BUY LIST RESULT ({ms['total']} Calls):</b>",
+            f"• ✅ <b>Success (Target Hit): {ms['wins']}</b> | ❌ <b>Fail (SL Hit): {ms['losses']}</b> | ⏳ Open: <b>{ms['opens']}</b>",
+            f"• 🏆 <b>Monday List Win %:</b> <b>{ms['win_rate']}%</b> (Green Rate: {ms['eff_rate']}% | Avg: <b>{ms['avg_ret']:+.2f}%</b>)",
+            f"• 📚 <i>All-Time Monday List: {ma['win_rate']}% ({ma['wins']}W / {ma['losses']}L across {ma['total']} calls)</i>",
+        ])
+        for p in mon_week:
+            st_icon = "✅ SUCCESS" if p["status"] == "WIN" else ("❌ FAIL" if p["status"] == "LOSS" else "⏳ OPEN")
+            lines.append(
+                f"  • <b>{esc(p['symbol'])}</b> [{esc(p.get('note', 'TOP'))}] ({p['win_prob']}%): "
+                f"₹{p['entry']} → ₹{p['last_cmp']} | <b>{st_icon} ({p['exit_pct']:+.1f}%)</b> "
+                f"<i>(Max {p['max_gain_pct']:+.1f}%)</i>"
+            )
+        lines.append("\n────────────")
+
+    # 2. All Engines Summary
+    lines.extend([
+        f"🏆 <b>ALL ENGINES THIS WEEK ({wk['total']} Picks):</b>",
+        f"• ✅ Target Hit: <b>{wk['wins']}</b> | ❌ SL Hit: <b>{wk['losses']}</b> | ⏳ Open: <b>{wk['opens']}</b>",
         f"• 🎯 <b>Closed Strategy Win %:</b> <b>{wk['win_rate']}%</b> (Pos/Green Rate: {wk['eff_rate']}%)",
         f"• 📊 <b>Avg Return (Week):</b> <b>{wk['avg_ret']:+.2f}%</b>",
         f"• 📚 <b>All-Time Cumulative Win %:</b> <b>{all_st['win_rate']}%</b> ({all_st['wins']}W / {all_st['losses']}L across {all_st['total']} picks)\n",
         "────────────",
         "<b>Category-wise Accuracy (All Tracked):</b>",
-    ]
+    ])
 
     for key, label in [
-        ("WEEKEND_DIGEST", "📅 Sunday Digest"),
-        ("ACCUMULATION", "📦 Bhavcopy Accumulation"),
-        ("LIVE_NEWS", "⚡ Live News Swing"),
+        ("MONDAY_MASTER", "🎯 Monday Master Buy List"),
         ("STAGE2_WEEKLY", "🏆 Weekly Stage-2 Positional"),
+        ("ACCUMULATION", "📦 Bhavcopy Accumulation"),
+        ("WEEKEND_DIGEST", "📅 Sunday Digest"),
+        ("LIVE_NEWS", "⚡ Live News Swing"),
     ]:
         sub = [p for p in tracker if p.get("source_type") == key]
         if sub:
@@ -2736,18 +2971,16 @@ def run_weekly_review_mode():
                 f"• {label}: <b>{st['win_rate']}%</b> Win ({st['wins']}W/{st['losses']}L/{st['opens']}O | Avg {st['avg_ret']:+.1f}%)"
             )
 
-    if week_picks:
-        lines.append("\n────────────\n<b>This Week Stock-by-Stock Result:</b>")
-        for p in week_picks[:25]:
+    if eng_week:
+        lines.append("\n────────────\n<b>Other Engine Picks (This Week):</b>")
+        for p in eng_week[:20]:
             st_icon = "✅ WIN" if p["status"] == "WIN" else ("❌ SL" if p["status"] == "LOSS" else "⏳ OPEN")
             stag = src_labels.get(p.get("source_type"), "SWING")
             lines.append(
-                f"• <b>{esc(p['symbol'])}</b> [{stag}] ({p['win_prob']}% prob): "
+                f"• <b>{esc(p['symbol'])}</b> [{stag}] ({p['win_prob']}%): "
                 f"₹{p['entry']} → ₹{p['last_cmp']} | <b>{st_icon} ({p['exit_pct']:+.1f}%)</b> "
                 f"<i>(Max {p['max_gain_pct']:+.1f}%)</i>"
             )
-    else:
-        lines.append("\n<i>Indha week pudhu picks ethuvum log aagala; pazhaya open positions update aagiduchu.</i>")
 
     send_telegram_text("\n".join(lines))
     print("Saturday Weekly Review sent.")
