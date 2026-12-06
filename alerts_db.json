@@ -1,23 +1,34 @@
 {
   "sent_ids": [
-    "NSE_87a2fb4ea6e25f",
-    "NSE_1b1db90b9efc29",
-    "NSE_25e4b9f01121ad",
-    "NSE_8cce52212f69d3",
-    "NSE_2778c177bef839",
-    "NSE_5d5767cdaa45d8",
-    "NSE_d66e39ca49a766",
-    "NSE_175a1c4713c77a",
-    "NSE_c05ac1481a87e2",
-    "NSE_0d45bf54f72456",
-    "NSE_e42a95a99a9e95",
-    "NSE_16fcf4bdfdc31c",
-    "NSE_7c5cb746502f93",
+    "NSE_f90ad874a0b2aa",
     "NSE_87f03f0205a6ca",
-    "NSE_e72a44479a61b1",
-    "NSE_fc60e5292b0e7a",
+    "NSE_2778c177bef839",
+    "NSE_d48040c5b048c0",
+    "NSE_3ce073a89666e4",
+    "NSE_5d5767cdaa45d8",
     "NSE_443aa511cd4568",
-    "NSE_f90ad874a0b2aa"
+    "NSE_a1edb8efc57150",
+    "NSE_25e4b9f01121ad",
+    "NSE_007dfd5afb3d89",
+    "NSE_d66e39ca49a766",
+    "NSE_7c5cb746502f93",
+    "NSE_8cce52212f69d3",
+    "NSE_adb595ccd2d197",
+    "NSE_1a9b7bd4a5f723",
+    "NSE_16fcf4bdfdc31c",
+    "NSE_c05ac1481a87e2",
+    "NSE_e72a44479a61b1",
+    "NSE_1592db57eb3c04",
+    "NSE_3b684cbc3c9dd0",
+    "NSE_175a1c4713c77a",
+    "NSE_0d45bf54f72456",
+    "NSE_fc60e5292b0e7a",
+    "NSE_e42a95a99a9e95",
+    "NSE_f9bd9f2f123944",
+    "NSE_bb01283682472f",
+    "NSE_1b1db90b9efc29",
+    "NSE_5786cc968a3bc4",
+    "NSE_87a2fb4ea6e25f"
   ],
   "daily_log": [
     {
@@ -89,6 +100,38 @@
       "sl": "3981.35 (Below 20 EMA and structural base support)",
       "t1": "4537.29",
       "headline": "Acutaas Chemicals Limited has informed the Exchange about Acquisition |SUBJECT: Acquisition"
+    },
+    {
+      "date": "2026-12-06",
+      "time": "06-Dec-2026 09:43:35",
+      "symbol": "AUROPHARMA",
+      "is_fno": true,
+      "sentiment": "POSITIVE",
+      "score": 8,
+      "win_prob": 82,
+      "action": "🟢 BUY ON SETUP",
+      "category": "M&A",
+      "trade_type": "SWING",
+      "entry": "Rs 1887 - Rs 1905 (Hold above 20/60-day breakout level Rs 1880 and VWAP Rs 1887.36)",
+      "sl": "Rs 1838.60 (Daily base stop-loss below recent consolidation & 20-EMA cushion)",
+      "t1": "Rs 2014.95",
+      "headline": "AUROBINDO PHARMA LIMITED has informed the Exchange regarding Acquisition (including agreement to acquire) |SUBJECT: Acquisition (including a"
+    },
+    {
+      "date": "2026-12-06",
+      "time": "06-Dec-2026 09:38:37",
+      "symbol": "ADANIPORTS",
+      "is_fno": true,
+      "sentiment": "POSITIVE",
+      "score": 7.5,
+      "win_prob": 74,
+      "action": "🟢 BUY ON SETUP",
+      "category": "M&A",
+      "trade_type": "SWING",
+      "entry": "₹1927 - ₹1935 on sustained breakout above trendline resistance (₹1926.8) with volume > 1x, or pullback near ₹1890 - ₹1913 (20 EMA / VWAP)",
+      "sl": "₹1856 (Daily base SL, just above 50 EMA ₹1845.5 & 20D support ₹1845.6)",
+      "t1": "₹2026",
+      "headline": "Adani Ports and Special Economic Zone Limited has informed the Exchange regarding Acquisition (including agreement to acquire) |SUBJECT: Acq"
     }
   ],
   "picks_tracker": [
@@ -451,6 +494,36 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 263.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "AUROPHARMA",
+      "source_type": "LIVE_NEWS",
+      "trade_type": "SWING",
+      "entry": 1887.0,
+      "sl": 1838.6,
+      "t1": 2014.95,
+      "win_prob": 82,
+      "note": "M&A",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1887.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "ADANIPORTS",
+      "source_type": "LIVE_NEWS",
+      "trade_type": "SWING",
+      "entry": 1927.0,
+      "sl": 1856.0,
+      "t1": 2026.0,
+      "win_prob": 74,
+      "note": "M&A",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1927.0
     }
   ],
   "recent_scans": {
@@ -468,6 +541,45 @@
         "FLUOROCHEM",
         "HAL"
       ]
+    },
+    "LIVE_NEWS": {
+      "date": "2026-12-06",
+      "symbols": [
+        "AUROPHARMA",
+        "ADANIPORTS"
+      ]
     }
-  }
+  },
+  "weekend_buffer": [
+    {
+      "id": "NSE_1a9b7bd4a5f723",
+      "date": "2026-12-06",
+      "symbol": "AUROPHARMA",
+      "name": "Aurobindo Pharma Ltd.",
+      "is_fno": true,
+      "is_n500": true,
+      "tag": "F&O",
+      "source": "NSE",
+      "time": "06-Dec-2026 09:43:35",
+      "headline": "AUROBINDO PHARMA LIMITED has informed the Exchange regarding Acquisition (including agreement to acquire) |SUBJECT: Acquisition (including agreement to acquire)-XBRL",
+      "pdf_url": "https://nsearchives.nseindia.in/corporate/xbrl/REG30_Restructuring_934_WebXMLFile_20261206_094334066.xml"
+    },
+    {
+      "id": "NSE_3ce073a89666e4",
+      "date": "2026-12-06",
+      "symbol": "ADANIPORTS",
+      "name": "Adani Ports and Special Economic Zone Ltd.",
+      "is_fno": true,
+      "is_n500": true,
+      "tag": "F&O",
+      "source": "NSE",
+      "time": "06-Dec-2026 09:38:37",
+      "headline": "Adani Ports and Special Economic Zone Limited has informed the Exchange regarding Acquisition (including agreement to acquire) |SUBJECT: Acquisition (including agreement to acquire)-XBRL",
+      "pdf_url": "https://nsearchives.nseindia.in/corporate/xbrl/REG30_Restructuring_2683_WebXMLFile_20261206_093835974.xml"
+    }
+  ],
+  "sent_sym_days": [
+    "2026-12-06:ADANIPORTS",
+    "2026-12-06:AUROPHARMA"
+  ]
 }
