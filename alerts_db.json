@@ -229,12 +229,12 @@
       "date": "2026-12-06",
       "symbol": "CROMPTON",
       "source_type": "WEEKEND_DIGEST",
-      "trade_type": "INTRADAY",
-      "entry": 191.0,
-      "sl": 190.88,
+      "trade_type": "SWING",
+      "entry": 191.5,
+      "sl": 190.0,
       "t1": 204.6,
-      "win_prob": 61,
-      "note": "Awarding of new orders and contracts disclosed over the weekend",
+      "win_prob": 52,
+      "note": "Secured significant new order(s)/contract(s) boosting order book visibility.",
       "status": "OPEN",
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
@@ -259,12 +259,12 @@
       "date": "2026-12-06",
       "symbol": "IOC",
       "source_type": "WEEKEND_DIGEST",
-      "trade_type": "POSITIONAL",
+      "trade_type": "SWING",
       "entry": 143.5,
       "sl": 139.5,
       "t1": 152.97,
-      "win_prob": 72,
-      "note": "Approval for Green Ammonia, Refining, and Petrochemical projects",
+      "win_prob": 76,
+      "note": "Board approved mega Green Ammonia, Refining and Petrochemical Projects.",
       "status": "OPEN",
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
@@ -629,6 +629,36 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1375.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "AUROPHARMA",
+      "source_type": "WEEKEND_DIGEST",
+      "trade_type": "SWING",
+      "entry": 1890.0,
+      "sl": 1838.63,
+      "t1": 2014.95,
+      "win_prob": 82,
+      "note": "Announced strategic corporate acquisition agreement.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1890.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "ADANIPORTS",
+      "source_type": "WEEKEND_DIGEST",
+      "trade_type": "SWG",
+      "entry": 1910.0,
+      "sl": 1856.32,
+      "t1": 2026.22,
+      "win_prob": 76,
+      "note": "Informed exchange regarding new strategic business acquisition.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1910.0
     }
   ],
   "recent_scans": {
@@ -662,6 +692,15 @@
         "STARHEALTH",
         "LICHSGFIN",
         "AXISBANK"
+      ]
+    },
+    "WEEKEND_DIGEST": {
+      "date": "2026-12-06",
+      "symbols": [
+        "IOC",
+        "AUROPHARMA",
+        "ADANIPORTS",
+        "CROMPTON"
       ]
     }
   },
