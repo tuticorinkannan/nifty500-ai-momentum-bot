@@ -524,6 +524,81 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1927.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "ANURAS",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 1375.0,
+      "sl": 1344.3,
+      "t1": 1462.46,
+      "win_prob": 88,
+      "note": "Base Accumulation / Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1375.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "UNIONBANK",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 207.0,
+      "sl": 199.0,
+      "t1": 226.86,
+      "win_prob": 81,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 207.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "STARHEALTH",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 585.0,
+      "sl": 562.96,
+      "t1": 635.87,
+      "win_prob": 90,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 585.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "LICHSGFIN",
+      "source_type": "ACCUMULATION",
+      "trade_type": "POSITIONAL",
+      "entry": 600.0,
+      "sl": 573.33,
+      "t1": 659.21,
+      "win_prob": 88,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 600.0
+    },
+    {
+      "date": "2026-12-06",
+      "symbol": "AXISBANK",
+      "source_type": "ACCUMULATION",
+      "trade_type": "SWING",
+      "entry": 1435.0,
+      "sl": 1384.63,
+      "t1": 1548.07,
+      "win_prob": 89,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1435.0
     }
   ],
   "recent_scans": {
@@ -547,6 +622,16 @@
       "symbols": [
         "AUROPHARMA",
         "ADANIPORTS"
+      ]
+    },
+    "ACCUMULATION": {
+      "date": "2026-12-06",
+      "symbols": [
+        "ANURAS",
+        "UNIONBANK",
+        "STARHEALTH",
+        "LICHSGFIN",
+        "AXISBANK"
       ]
     }
   },
