@@ -1280,6 +1280,22 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 130.0
+    },
+    {
+      "date": "2026-12-07",
+      "symbol": "SAGILITY",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 46.8,
+      "sl": 45.0,
+      "t1": 50.75,
+      "win_prob": 80,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 46.8
     }
   ],
   "recent_scans": {
@@ -1314,13 +1330,11 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "symbols": [
-        "ANURAS",
-        "UNIONBANK",
-        "STARHEALTH",
-        "LICHSGFIN",
-        "AXISBANK"
+        "PRIVISCL",
+        "SAGILITY",
+        "BEML"
       ]
     },
     "WEEKEND_DIGEST": {
