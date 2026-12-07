@@ -83,12 +83,16 @@ _BENCHMARK_CACHE = None
 
 
 # ================== HELPERS ==================
+def sanitize_bc(text):
+    return re.sub(r"\bbhav\s*copy\b", "BC", str(text or ""), flags=re.IGNORECASE)
+
+
 def esc(val):
-    return html.escape(str(val or ""))
+    return html.escape(sanitize_bc(val))
 
 
 def md_to_tg_html(text):
-    s = html.escape(str(text or ""))
+    s = html.escape(sanitize_bc(text))
     s = re.sub(r"(?m)^#{1,4}\s+(.+)$", r"<b>\1</b>", s)
     s = re.sub(r"(?m)^---+\s*$", "────────────", s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
@@ -284,6 +288,7 @@ def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode
 def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, win_prob, note=""):
     tracker = db.setdefault("picks_tracker", [])
     cur_dt = datetime.strptime(date_str, "%Y-%m-%d")
+    clean_note = sanitize_bc(note)
     for p in tracker:
         if p.get("symbol") == symbol and p.get("source_type") == source_type:
             same_day = p.get("date") == date_str
@@ -302,7 +307,7 @@ def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, wi
                     "sl": round(float(sl), 2),
                     "t1": round(float(t1), 2),
                     "win_prob": int(win_prob),
-                    "note": str(note)[:100],
+                    "note": str(clean_note)[:100],
                 })
                 return
     tracker.append({
@@ -314,7 +319,7 @@ def record_pick(db, date_str, symbol, source_type, trade_type, entry, sl, t1, wi
         "sl": round(float(sl), 2),
         "t1": round(float(t1), 2),
         "win_prob": int(win_prob),
-        "note": str(note)[:100],
+        "note": str(clean_note)[:100],
         "status": "OPEN",
         "exit_pct": 0.0,
         "max_gain_pct": 0.0,
@@ -327,6 +332,7 @@ def send_telegram_text(text):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         print("ERROR: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing!")
         return False
+    text = sanitize_bc(text)
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     chunks = []
     cur = ""
@@ -370,7 +376,7 @@ def send_chart_and_report(image_path, short_caption, full_report):
         return False
     if image_path and os.path.exists(image_path):
         url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
-        cap = short_caption[:950]
+        cap = sanitize_bc(short_caption)[:950]
         with open(image_path, "rb") as img:
             resp = requests.post(
                 url,
@@ -406,7 +412,7 @@ def _classify_oi_buildup(oi, chg_oi, vol, side):
 
 
 def _fetch_single_fo_bhavcopy(dt_obj):
-    """Downloads NSE F&O UDiFF Bhavcopy ZIP (block-free) and extracts Stock Option OI."""
+    """Downloads NSE F&O UDiFF ZIP (block-free) and extracts Stock Option OI."""
     yyyymmdd = dt_obj.strftime("%Y%m%d")
     urls = [
         f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip",
@@ -425,7 +431,6 @@ def _fetch_single_fo_bhavcopy(dt_obj):
                         df = pd.read_csv(cf, low_memory=False)
                 df.columns = [c.strip() for c in df.columns]
 
-                # UDiFF standard columns
                 if "TckrSymb" in df.columns and "OptnTp" in df.columns:
                     opt_df = df[df["FinInstrmTp"].astype(str).str.upper().isin(["STO", "OPTSTK"])].copy()
                     opt_df = opt_df[opt_df["OptnTp"].astype(str).str.upper().isin(["CE", "PE"])]
@@ -440,7 +445,6 @@ def _fetch_single_fo_bhavcopy(dt_obj):
                     opt_df["OptnTp"] = opt_df["OptnTp"].astype(str).str.strip().str.upper()
                     opt_df["XpryDt"] = opt_df["XpryDt"].astype(str).str.strip()
 
-                    # Keep only nearest active expiry per symbol
                     fo_map = {}
                     for sym, grp in opt_df.groupby("TckrSymb"):
                         expiries = sorted(grp["XpryDt"].unique())
@@ -480,10 +484,10 @@ def _fetch_single_fo_bhavcopy(dt_obj):
                             "pe": pack_strikes(pe_rows),
                         }
                     if fo_map:
-                        print(f"F&O Option Chain Bhavcopy loaded ({dt_obj.strftime('%Y-%m-%d')}): {len(fo_map)} F&O stocks")
+                        print(f"F&O Option Chain loaded ({dt_obj.strftime('%Y-%m-%d')}): {len(fo_map)} F&O stocks")
                         return fo_map
         except Exception as e:
-            print(f"F&O Bhavcopy warning ({yyyymmdd}): {e}")
+            print(f"F&O OI fetch warning ({yyyymmdd}): {e}")
     return None
 
 
@@ -492,13 +496,11 @@ def update_fo_oi_cache():
     now = datetime.now(IST)
     today_key = now.strftime("%Y-%m-%d")
 
-    # Reuse if already fetched for latest trading day
     if cache.get("date") == today_key and len(cache.get("stocks", {})) > 50:
         return cache
     if cache.get("date") and len(cache.get("stocks", {})) > 50:
         try:
             cached_dt = datetime.strptime(cache["date"], "%Y-%m-%d").replace(tzinfo=IST)
-            # On weekends or before 6:30 PM on weekdays, Friday's / yesterday's cache is already fresh
             if now.weekday() >= 5 and (now - cached_dt).days <= 3:
                 return cache
             if now.weekday() < 5 and (now.hour < 18 or (now.hour == 18 and now.minute < 30)) and (now - cached_dt).days <= 1:
@@ -540,19 +542,16 @@ def get_symbol_fo_oi_summary(symbol, cmp, fo_cache=None):
     def pick_best_strike(rows, side):
         if not rows:
             return None
-        # Focus on strikes within +/-15% of CMP
         near = [r for r in rows if ref_p * 0.85 <= r["k"] <= ref_p * 1.15]
         if side == "PE":
             pref = [r for r in near if r["k"] <= ref_p * 1.03] or near or rows
         else:
             pref = [r for r in near if r["k"] >= ref_p * 0.97] or near or rows
 
-        # Primary wall = highest total OI; Active buildup = highest positive chg_oi
         wall = max(pref, key=lambda x: x["oi"])
         pos_adds = [r for r in pref if r["choi"] > 0]
         top_add = max(pos_adds, key=lambda x: x["choi"]) if pos_adds else wall
 
-        # Pick the strike with strong fresh buildup if it has meaningful OI, else primary OI wall
         chosen = top_add if (top_add["oi"] >= wall["oi"] * 0.40 and top_add["choi"] > 0) else wall
         label, pct_chg = _classify_oi_buildup(chosen["oi"], chosen["choi"], chosen["v"], side)
         strike_str = f"₹{int(chosen['k'])}" if chosen["k"] == int(chosen["k"]) else f"₹{chosen['k']}"
@@ -1283,7 +1282,7 @@ def build_lookup_tables(universe):
     return by_code, by_sym, by_norm_name
 
 
-# ================== NSE BHAVCOPY DELIVERY ENGINE ==================
+# ================== BC DELIVERY ENGINE ==================
 def fetch_single_bhavcopy(dt_obj, allowed_syms):
     ddmmyyyy = dt_obj.strftime("%d%m%Y")
     urls = [
@@ -1323,10 +1322,10 @@ def fetch_single_bhavcopy(dt_obj, allowed_syms):
                         "dv_cr": round((dq * c) / 1e7, 2),
                     }
                 if day_data:
-                    print(f"Bhavcopy loaded for {dt_obj.strftime('%Y-%m-%d')}: {len(day_data)} stocks")
+                    print(f"BC loaded for {dt_obj.strftime('%Y-%m-%d')}: {len(day_data)} stocks")
                     return day_data
         except Exception as e:
-            print(f"Bhavcopy warning ({ddmmyyyy}): {e}")
+            print(f"BC warning ({ddmmyyyy}): {e}")
     return None
 
 
@@ -1783,13 +1782,13 @@ def analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, sta
     ctx = "Weekend High-Impact Catalyst Deep Analysis for Monday Open" if is_weekend_deep else "Live/After-Market Filing Alert"
     prompt = f"""
 You are a senior Indian Equity Momentum, Options OI & Price Action Analyst tracking Nifty 500 & F&O stocks ({ctx}).
-Analyze this corporate announcement + Daily technicals + Price Action Patterns + Weekly Stage-2/RS/Fundamentals + Bhavcopy Delivery + F&O Option Chain OI strictly:
+Analyze this corporate announcement + Daily technicals + Price Action Patterns + Weekly Stage-2/RS/Fundamentals + BC Delivery + F&O Option Chain OI strictly:
 
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']} | Nifty500: {meta['is_n500']}
 HEADLINE: {headline}
 DAILY TECHNICALS & PATTERNS: {json.dumps(slim_tech_for_ai(tech))}
 WEEKLY STAGE-2, RS & FUNDAMENTALS: {json.dumps(slim_stage2_for_ai(stage2)) if stage2 else "Not available"}
-BHAVCOPY DELIVERY DATA: {json.dumps(deliv) if deliv else "Not available"}
+BC DELIVERY DATA: {json.dumps(deliv) if deliv else "Not available"}
 F&O OPTION CHAIN OI (PE Support / CE Resistance / PCR): {json.dumps(fo_oi) if fo_oi else "Non-F&O / Not available"}
 QUANT BASELINE WIN PROBABILITY: {base_prob}%
 PDF EXCERPT:
@@ -1801,6 +1800,7 @@ STRICT FILTERING RULES:
 3. If F&O Option Chain OI is available, factor PE Support & CE Resistance strikes into your Stop-Loss/Target and Tanglish notes.
 4. WARNINGS RULE: Include ONLY genuine RED FLAGS in "warnings" (red_vol_trap, loss-making fundamentals, heavy aggressive CE resistance right above CMP, 5D run-up > 15%, Gap-up > 5%, weak volume < 0.8x, below 30W-MA, or turnover < 5 Cr). Leave [] if clean!
 5. WINNING PROBABILITY: Calibrate realistic "win_probability" (integer 40 to 90) anchored around Quant Baseline {base_prob}%.
+6. NAMING RULE: Never write the word "Bhavcopy" anywhere in your output — always write "BC" or "Delivery".
 
 Return ONLY valid JSON:
 {{
@@ -1818,7 +1818,7 @@ Return ONLY valid JSON:
   "target_2": "Exact Rs level",
   "risk_reward": "e.g. 1:2.4",
   "warnings": ["ONLY real red flags; leave [] if none"],
-  "summary_tanglish": ["Bullet 1 in crisp Tanglish on catalyst", "Bullet 2 on Price Action / Weekly Stage-2 / F&O OI & delivery", "Bullet 3 on exact execution plan"]
+  "summary_tanglish": ["Bullet 1 in crisp Tanglish on catalyst", "Bullet 2 on Price Action / Weekly Stage-2 / F&O OI & BC delivery", "Bullet 3 on exact execution plan"]
 }}
 """
     return call_gemini(prompt, expect_json=True)
@@ -1827,10 +1827,10 @@ Return ONLY valid JSON:
 def analyze_accumulation_with_ai(cand, tech, base_prob, stage2=None, fo_oi=None):
     prompt = f"""
 You are a senior Institutional Order-Flow, Options OI & Price Action Strategist for Indian Equities (NSE Nifty 500 & F&O).
-This stock passed our strict NSE Bhavcopy Delivery Volume Scanner AND is trading ABOVE its 50 EMA.
+This stock passed our strict BC Delivery Volume Scanner AND is trading ABOVE its 50 EMA.
 
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: {cand['meta']['is_fno']}
-BHAVCOPY DELIVERY DATA ({cand['bhav_date']}):
+BC DELIVERY DATA ({cand['bhav_date']}):
 - Delivery %: {cand['deliv_pct']}% (5-Day Avg: {cand['avg_5d_deliv_pct']}%)
 - Delivery Quantity Spike: {cand['deliv_qty_ratio']}x of 5-Day Average ({cand['deliv_qty']:,} shares)
 - Single-Day Delivery Value: Rs. {cand['deliv_val_cr']} Cr
@@ -1847,6 +1847,7 @@ EVALUATION RULES:
 2. If red distribution volume or poor risk-reward -> set "pass_alert": false.
 3. Calibrate realistic "win_probability" (integer 50 to 90) anchored near {base_prob}%.
 4. Put ONLY real red flags in "warnings" (or [] if clean).
+5. NAMING RULE: Never write the word "Bhavcopy" anywhere in your output — always write "BC" or "Delivery".
 
 Return ONLY valid JSON:
 {{
@@ -1862,7 +1863,7 @@ Return ONLY valid JSON:
   "target_2": "Exact Rs level",
   "risk_reward": "e.g. 1:2.5",
   "warnings": ["ONLY real red flags, else []"],
-  "summary_tanglish": ["Bullet 1 on delivery volume buildup", "Bullet 2 on Price Action + Weekly Stage-2 / F&O OI strength", "Bullet 3 on exact entry/SL discipline"]
+  "summary_tanglish": ["Bullet 1 on BC delivery volume buildup", "Bullet 2 on Price Action + Weekly Stage-2 / F&O OI strength", "Bullet 3 on exact entry/SL discipline"]
 }}
 """
     return call_gemini(prompt, expect_json=True)
@@ -1881,7 +1882,7 @@ This stock passed ALL strict sniper gates:
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']}
 WEEKLY STAGE-2, PATTERNS & FUNDAMENTALS:
 {json.dumps(slim_stage2_for_ai(st2))}
-LATEST BHAVCOPY DELIVERY DATA:
+LATEST BC DELIVERY DATA:
 {json.dumps(deliv) if deliv else "Not available"}
 F&O OPTION CHAIN OI:
 {json.dumps(fo_oi) if fo_oi else "Non-F&O / Not available"}
@@ -1892,6 +1893,7 @@ EVALUATION RULES:
 2. Provide Positional Entry Zone, Weekly Closing Stop-Loss (below base / 30W-MA / trendline), and Positional Targets (T1: 12-20%, T2: 25-40%).
 3. Calibrate realistic "win_probability" (integer 55 to 90) anchored near {base_prob}%.
 4. Put ONLY real red flags in "warnings" (or [] if clean).
+5. NAMING RULE: Never write the word "Bhavcopy" anywhere in your output — always write "BC" or "Delivery".
 
 Return ONLY valid JSON:
 {{
@@ -1948,7 +1950,7 @@ def run_test_mode():
         f"• <b>Time (IST):</b> {now.strftime('%d %b %Y, %I:%M %p')}\n"
         f"• <b>Nifty 500 + F&amp;O Mapped:</b> {len(universe)} stocks (F&amp;O: {fno_cnt})\n"
         f"• <b>News Feeds:</b> NSE RSS: {stats['nse_rss']} | BSE RSS: {stats['bse_rss']} (Matched: {len(filings)})\n"
-        f"• <b>NSE Bhavcopy Cache:</b> {len(bhav_days)} trading days (Latest: {latest_bhav})\n"
+        f"• <b>BC Cache:</b> {len(bhav_days)} trading days (Latest: {latest_bhav})\n"
         f"• <b>F&amp;O Option Chain Cache:</b> {fo_cnt} stocks (Latest: {fo_dt})\n"
         f"• <b>Gemini AI:</b> {esc(ai_status)}\n"
         f"{format_patterns_line(tech.get('pa') if tech else None)}"
@@ -2042,11 +2044,11 @@ def run_live_mode():
 
         tag = "F&O + Nifty 500" if meta["is_fno"] else "Nifty 500"
         icon = "🟢" if "POSITIVE" in str(ai.get("sentiment", "")) else "🔴"
-        super_badge = " 🔥 <b>SUPER PICK (News + Delivery)</b>" if is_super else ""
+        super_badge = " 🔥 <b>SUPER PICK (News + BC)</b>" if is_super else ""
         mcap_val = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
         mcap_txt = f"₹{mcap_val:,.0f} Cr" if mcap_val else "N/A"
         deliv_line = (
-            f"📦 <b>Bhavcopy Delivery ({deliv['bhav_date']}):</b> {deliv['deliv_pct']}% "
+            f"📦 <b>BC Delivery ({deliv['bhav_date']}):</b> {deliv['deliv_pct']}% "
             f"(<b>{deliv['deliv_qty_ratio']}x</b> 5D avg | ₹{deliv['deliv_val_cr']} Cr)\n"
             if deliv else ""
         )
@@ -2147,7 +2149,7 @@ def run_monday_master_buy_list(cues_block, cues_data):
 
     eng_short = {
         "STAGE2_WEEKLY": "STAGE-2",
-        "ACCUMULATION": "BHAVCOPY",
+        "ACCUMULATION": "BC",
         "WEEKEND_DIGEST": "NEWS-WKND",
         "LIVE_NEWS": "LIVE-NEWS",
     }
@@ -2217,7 +2219,7 @@ def run_monday_master_buy_list(cues_block, cues_data):
         send_telegram_text(
             f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>\n\n"
             f"{cues_block}\n\n"
-            "Last 4 days-la Bhavcopy / Stage-2 / Weekend News qualified picks ethuvum illa. Live alerts-a watch pannunga."
+            "Last 4 days-la BC / Stage-2 / Weekend News qualified picks ethuvum illa. Live alerts-a watch pannunga."
         )
         return
 
@@ -2256,7 +2258,7 @@ def run_monday_master_buy_list(cues_block, cues_data):
 
     lines = [
         f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>",
-        "<i>Bhavcopy + Stage-2 Weekly + Weekend News merge panni indha vaarathukkaana Top Actionable Buys:</i>\n",
+        "<i>BC + Stage-2 Weekly + Weekend News merge panni indha vaarathukkaana Top Actionable Buys:</i>\n",
         cues_block,
     ]
 
@@ -2296,8 +2298,7 @@ def run_monday_master_buy_list(cues_block, cues_data):
         exec_tip = "📌 First 15-min Opening Range / VWAP hold confirm aanathum entry edunga; Gap-up >4% aana pullback-kku wait pannunga."
 
     lines.append(
-        f"\n────────────\n<b>9:15 AM Execution Rule:</b>\n{exec_tip}\n\n"
-        f"<i>✅ Indha {len(final_picks)} Monday Master picks auto-logged! Adutha Saturday Scorecard-la idhula evlo Success / evlo Fail nu exact report varum.</i>"
+        f"\n────────────\n<b>9:15 AM Execution Rule:</b>\n{exec_tip}"
     )
 
     for fp in final_picks:
@@ -2330,7 +2331,7 @@ def run_premarket_mode():
             f"🌅 <b>PRE-MARKET BRIEF ({now.strftime('%d %b %Y')})</b>\n\n"
             f"{cues_block}\n\n"
             "Nifty 500 &amp; F&amp;O-la netru/inru kaalai high-impact corporate filings ethuvum trigger aagala. "
-            "Monday Master Buy List &amp; Bhavcopy Accumulation watchlist follow pannunga."
+            "Monday Master Buy List &amp; BC Accumulation watchlist follow pannunga."
         )
         return
 
@@ -2344,6 +2345,7 @@ Include:
 1. Top Positive Momentum Picks (Rank by score & Win Probability %, Action verdict, F&O tag, Entry trigger & Gap-up caution)
 2. Negative / Short Watchlist (if any)
 3. Exact 9:15 AM execution rule factoring today's market mood.
+Never write the word "Bhavcopy" — always use "BC".
 Keep it crisp, under 350 words.
 """
     report = call_gemini(prompt, expect_json=False)
@@ -2465,7 +2467,7 @@ Return ONLY valid JSON:
     "Bullet 3 on strict SL & risk sizing"
   ]
 }}
-Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding tiny routine subsidiary incorporations) from strongest to weakest in "all_positive". Do NOT invent symbols or prices.
+Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding tiny routine subsidiary incorporations) from strongest to weakest in "all_positive". Do NOT invent symbols or prices. Never write the word "Bhavcopy" — use "BC".
 """
     res = call_gemini(prompt, expect_json=True)
     if not res:
@@ -2598,9 +2600,9 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
         tag = "F&O + Nifty 500" if meta["is_fno"] else "Nifty 500"
         mcap_val = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
         mcap_txt = f"₹{mcap_val:,.0f} Cr" if mcap_val else "N/A"
-        s_badge = " 🔥<b>SUPER PICK (News + Delivery)</b>" if is_super else ""
+        s_badge = " 🔥<b>SUPER PICK (News + BC)</b>" if is_super else ""
         deliv_line = (
-            f"📦 <b>Friday Bhavcopy ({dlv['bhav_date']}):</b> {dlv['deliv_pct']}% "
+            f"📦 <b>Friday BC ({dlv['bhav_date']}):</b> {dlv['deliv_pct']}% "
             f"(<b>{dlv['deliv_qty_ratio']}x</b> 5D avg | ₹{dlv['deliv_val_cr']} Cr)\n"
             if dlv else ""
         )
@@ -2654,9 +2656,9 @@ Rank ALL genuine high-impact positive catalysts (up to 10 strongest, excluding t
     print(f"Complete Sunday Weekend Gameplan sent. Deep chart picks: {deep_sent}")
 
 
-# ================== MODE 4: BHAVCOPY SILENT ACCUMULATION SCANNER ==================
+# ================== MODE 4: BC SILENT ACCUMULATION SCANNER ==================
 def run_accumulation_mode():
-    print("Running NSE Bhavcopy Delivery Volume Silent Accumulation Scanner...")
+    print("Running BC Delivery Volume Silent Accumulation Scanner...")
     now = datetime.now(IST)
     today_key = now.strftime("%Y-%m-%d")
     universe = get_universe_map()
@@ -2666,13 +2668,13 @@ def run_accumulation_mode():
     bhav_days = update_bhavcopy_cache(universe, needed_days=6)
     fo_cache = update_fo_oi_cache()
     if len(bhav_days) < 2:
-        send_telegram_text("⚠️ <b>Bhavcopy Scanner:</b> NSE Bhavcopy data fetch aagala (holiday or NSE delay). Later try pannunga.")
+        send_telegram_text("⚠️ <b>BC Scanner:</b> BC data fetch aagala (holiday or delay). Later try pannunga.")
         return
 
     candidates, latest_dt = scan_silent_accumulation(universe, bhav_days)
     if not candidates:
         send_telegram_text(
-            f"📦 <b>BHAVCOPY SILENT ACCUMULATION ({latest_dt})</b>\n\n"
+            f"📦 <b>BC SILENT ACCUMULATION ({latest_dt})</b>\n\n"
             "Inraikku Nifty 500 &amp; F&amp;O-la strict silent delivery accumulation filter pass panna stocks ethuvum illa."
         )
         return
@@ -2694,7 +2696,7 @@ def run_accumulation_mode():
 
     if not uptrend_cands:
         send_telegram_text(
-            f"📦 <b>BHAVCOPY SILENT ACCUMULATION ({latest_dt})</b>\n\n"
+            f"📦 <b>BC SILENT ACCUMULATION ({latest_dt})</b>\n\n"
             f"Delivery buildup vantha stocks ({', '.join(skipped_downtrend)}) ellame 50 EMA keela / red-vol trap-la irukku — skip pannitom."
         )
         return
@@ -2702,7 +2704,7 @@ def run_accumulation_mode():
     save_scan_leaderboard(db, "ACCUMULATION", today_key, [c["symbol"] for c in uptrend_cands[:10]])
 
     lines = [
-        f"🕵️‍♂️ <b>BHAVCOPY SILENT ACCUMULATION RADAR ({latest_dt})</b>",
+        f"🕵️‍♂️ <b>BC SILENT ACCUMULATION RADAR ({latest_dt})</b>",
         f"<i>Above 50 EMA Uptrend + Smart Money Delivery Buildup ({len(uptrend_cands)} Qualified Stocks):</i>\n"
     ]
     for idx, c in enumerate(uptrend_cands[:10], 1):
@@ -2758,7 +2760,7 @@ def run_accumulation_mode():
         )
 
         full_report = (
-            f"📦 <b>{esc(sym)} — DELIVERY BUILDUP &amp; TRADE PLAN ({latest_dt})</b>\n"
+            f"📦 <b>{esc(sym)} — BC DELIVERY BUILDUP &amp; TRADE PLAN ({latest_dt})</b>\n"
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"• <b>Delivery %:</b> {cand['deliv_pct']}% (5D Avg: {cand['avg_5d_deliv_pct']}%)\n"
             f"• <b>Delivery Qty Buildup:</b> <b>{cand['deliv_qty_ratio']}x</b> ({cand['deliv_qty']:,} shares)\n"
@@ -3000,7 +3002,7 @@ def run_stage2_weekly_mode():
         oi_line = format_fo_oi_line(fo_oi)
         pa_line = format_patterns_line(st2.get("pa"))
         dlv_line = (
-            f"• <b>Latest Bhavcopy Delivery:</b> {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x | ₹{dlv['deliv_val_cr']} Cr)\n"
+            f"• <b>Latest BC Delivery:</b> {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x | ₹{dlv['deliv_val_cr']} Cr)\n"
             if dlv else ""
         )
         warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + gate_warns))
@@ -3156,7 +3158,7 @@ def run_weekly_review_mode():
     all_st = calc_stats(eng_all)
     src_labels = {
         "WEEKEND_DIGEST": "SUN",
-        "ACCUMULATION": "BHAV",
+        "ACCUMULATION": "BC",
         "LIVE_NEWS": "NEWS",
         "STAGE2_WEEKLY": "STAGE2",
     }
@@ -3197,7 +3199,7 @@ def run_weekly_review_mode():
     for key, label in [
         ("MONDAY_MASTER", "🎯 Monday Master Buy List"),
         ("STAGE2_WEEKLY", "🏆 Weekly Stage-2 Positional"),
-        ("ACCUMULATION", "📦 Bhavcopy Accumulation"),
+        ("ACCUMULATION", "📦 BC Accumulation"),
         ("WEEKEND_DIGEST", "📅 Sunday Digest"),
         ("LIVE_NEWS", "⚡ Live News Swing"),
     ]:
