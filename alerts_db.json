@@ -406,7 +406,7 @@
       "last_cmp": 375.0
     },
     {
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "symbol": "LICHSGFIN",
       "source_type": "MONDAY_MASTER",
       "trade_type": "POSITIONAL",
@@ -421,7 +421,7 @@
       "last_cmp": 595.0
     },
     {
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "symbol": "STARHEALTH",
       "source_type": "MONDAY_MASTER",
       "trade_type": "SWING",
@@ -601,7 +601,7 @@
       "last_cmp": 1435.0
     },
     {
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "symbol": "AXISBANK",
       "source_type": "MONDAY_MASTER",
       "trade_type": "SWING",
@@ -616,7 +616,7 @@
       "last_cmp": 1435.0
     },
     {
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "symbol": "ANURAS",
       "source_type": "MONDAY_MASTER",
       "trade_type": "SWING",
@@ -655,6 +655,36 @@
       "t1": 2026.22,
       "win_prob": 76,
       "note": "Informed exchange regarding new strategic business acquisition.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1910.0
+    },
+    {
+      "date": "2026-12-07",
+      "symbol": "AUROPHARMA",
+      "source_type": "MONDAY_MASTER",
+      "trade_type": "SWING",
+      "entry": 1890.0,
+      "sl": 1838.63,
+      "t1": 2014.95,
+      "win_prob": 88,
+      "note": "LIVE-NEWS+NEWS-WKND",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1890.0
+    },
+    {
+      "date": "2026-12-07",
+      "symbol": "ADANIPORTS",
+      "source_type": "MONDAY_MASTER",
+      "trade_type": "SWG",
+      "entry": 1910.0,
+      "sl": 1856.32,
+      "t1": 2026.22,
+      "win_prob": 82,
+      "note": "LIVE-NEWS+NEWS-WKND",
       "status": "OPEN",
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
