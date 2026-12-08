@@ -2596,6 +2596,102 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1415.0
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "INFY",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 1220.0,
+      "sl": 1171.3,
+      "t1": 1332.58,
+      "win_prob": 90,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1220.0
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "MSUMI",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 40.5,
+      "sl": 39.14,
+      "t1": 44.24,
+      "win_prob": 83,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 40.5
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "JINDALSTEL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1138.0,
+      "sl": 1106.0,
+      "t1": 1234.5,
+      "win_prob": 78,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1138.0
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "GVT&D",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 4250.0,
+      "sl": 4054.0,
+      "t1": 4672.0,
+      "win_prob": 71,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 4250.0
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "HEROMOTOCO",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 5575.0,
+      "sl": 5321.0,
+      "t1": 5848.0,
+      "win_prob": 78,
+      "note": "Trendline BO Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 5575.0
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "VEDL",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 241.5,
+      "sl": 252.34,
+      "t1": 224.37,
+      "win_prob": 88,
+      "note": "Institutional Supply Dump & Bearish F&O Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 241.5
     }
   ],
   "recent_scans": {
@@ -2635,11 +2731,17 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-07",
+      "date": "2026-12-08",
       "symbols": [
-        "PRIVISCL",
-        "SAGILITY",
-        "BEML"
+        "CHOLAFIN",
+        "INFY",
+        "MSUMI",
+        "JINDALSTEL",
+        "GVT&D",
+        "HEROMOTOCO",
+        "TITAN",
+        "HCLTECH",
+        "KPRMILL"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -2656,6 +2758,12 @@
       "symbols": [
         "MANAPPURAM",
         "CAMS"
+      ]
+    },
+    "DISTRIBUTION": {
+      "date": "2026-12-08",
+      "symbols": [
+        "VEDL"
       ]
     }
   },
