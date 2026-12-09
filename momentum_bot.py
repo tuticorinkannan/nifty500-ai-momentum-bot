@@ -177,7 +177,6 @@ def fmt_oi_num(val):
 
 # ================== EFFORT vs RESULT ABSORPTION ENGINE ==================
 def detect_absorption_effort_result(df, sup_lvl, res_lvl, ema20=None, ema50=None):
-    """Detects Buying/Selling Absorption (High Vol + Tight Body/Rejection Wick at S/R) + BOS."""
     empty = {"status": "NONE", "label": "", "vol_ratio": 0.0, "trigger_price": None, "candle_high": None, "candle_low": None}
     if df is None or len(df) < 25:
         return empty
@@ -222,10 +221,8 @@ def detect_absorption_effort_result(df, sup_lvl, res_lvl, ema20=None, ema50=None
             or (ema50 and abs(l - ema50) / c <= 0.025 and c >= ema50 * 0.985)
         )
         near_res = bool(res_lvl and h >= res_lvl * 0.965)
-
         later_closes = [float(work.iloc[j]["Close"]) for j in range(idx + 1, n)]
 
-        # 1. Buying Absorption (Supply absorbed at Support)
         buy_effort = (body <= 0.65 * atr and c_pos >= 0.38) or (lower_wick_pct >= 0.42 and c_pos >= 0.48)
         if near_sup and buy_effort:
             bos = any(lc > h for lc in later_closes)
@@ -233,22 +230,17 @@ def detect_absorption_effort_result(df, sup_lvl, res_lvl, ema20=None, ema50=None
                 candidates.append((4, {
                     "status": "BUY_ABSORPTION_BOS",
                     "label": f"🟢 Buying Absorption + BOS Confirmed (Vol {vr}x at Support)",
-                    "vol_ratio": vr,
-                    "trigger_price": round(h, 2),
-                    "candle_high": round(h, 2),
-                    "candle_low": round(l, 2),
+                    "vol_ratio": vr, "trigger_price": round(h, 2),
+                    "candle_high": round(h, 2), "candle_low": round(l, 2),
                 }))
             else:
                 candidates.append((2, {
                     "status": "BUY_ABSORPTION_BUILDING",
                     "label": f"🕵️‍♂️ Buying Absorption Building (Vol {vr}x | Trigger > ₹{h:.1f})",
-                    "vol_ratio": vr,
-                    "trigger_price": round(h, 2),
-                    "candle_high": round(h, 2),
-                    "candle_low": round(l, 2),
+                    "vol_ratio": vr, "trigger_price": round(h, 2),
+                    "candle_high": round(h, 2), "candle_low": round(l, 2),
                 }))
 
-        # 2. Selling Absorption (Demand absorbed at Resistance)
         sell_effort = (body <= 0.65 * atr and c_pos <= 0.62) or (upper_wick_pct >= 0.42 and c_pos <= 0.52)
         if near_res and sell_effort:
             bos_down = any(lc < l for lc in later_closes)
@@ -256,19 +248,15 @@ def detect_absorption_effort_result(df, sup_lvl, res_lvl, ema20=None, ema50=None
                 candidates.append((4, {
                     "status": "SELL_ABSORPTION_BOS",
                     "label": f"🔴 Selling Absorption + Breakdown Confirmed (Vol {vr}x at Resistance)",
-                    "vol_ratio": vr,
-                    "trigger_price": round(l, 2),
-                    "candle_high": round(h, 2),
-                    "candle_low": round(l, 2),
+                    "vol_ratio": vr, "trigger_price": round(l, 2),
+                    "candle_high": round(h, 2), "candle_low": round(l, 2),
                 }))
             else:
                 candidates.append((3, {
                     "status": "SELL_ABSORPTION_WARNING",
                     "label": f"⚠️ Selling Absorption at Resistance (Vol {vr}x | Supply ₹{h:.1f}, Break < ₹{l:.1f})",
-                    "vol_ratio": vr,
-                    "trigger_price": round(l, 2),
-                    "candle_high": round(h, 2),
-                    "candle_low": round(l, 2),
+                    "vol_ratio": vr, "trigger_price": round(l, 2),
+                    "candle_high": round(h, 2), "candle_low": round(l, 2),
                 }))
 
     if not candidates:
@@ -1064,7 +1052,8 @@ def format_stage2_booster_line(st2):
         g_parts.append("⚠️Loss-Making")
     g_txt = f" | {' / '.join(g_parts)}" if g_parts else ""
     trap_txt = " | 🚨Red-Vol" if st2.get("red_vol_trap") else ""
-    return f"📈 <b>Weekly Check:</b> {s_txt} | RS(3M): <b>{st2.get('rs_3m_pct', 0.0):+.1f}% vs {st2.get('bench_label', 'N500')}</b>{g_txt}{trap_txt}\n"
+    rs_str = f"{st2.get('rs_3m_pct', 0.0):+.1f}% vs {st2.get('bench_label', 'N500')}"
+    return f"📈 <b>Weekly Check:</b> {s_txt} | RS(3M): <b>{rs_str}</b>{g_txt}{trap_txt}\n"
 
 
 def plot_weekly_chart(symbol, df_w, st, chart_path, subtitle_tag="", side="LONG"):
@@ -1121,21 +1110,28 @@ def fetch_market_cues():
             cues[label] = {"val": round(last_c, dec), "chg": round(chg, 2)}
             if sym == "^NSEI" and len(df) >= 20:
                 ema20 = float(df["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
-                nifty_regime = "BULLISH (Above 20 EMA)" if (last_c > ema20 and chg >= -0.3) else ("CAUTIOUS / BEARISH (Below 20 EMA)" if (last_c < ema20 and chg < 0) else "SIDEWAYS / SELECTIVE")
+                if last_c > ema20 and chg >= -0.3:
+                    nifty_regime = "BULLISH (Above 20 EMA)"
+                elif last_c < ema20 and chg < 0:
+                    nifty_regime = "CAUTIOUS / BEARISH (Below 20 EMA)"
+                else:
+                    nifty_regime = "SIDEWAYS / SELECTIVE"
         except Exception:
             pass
 
     def fmt(n, p=""):
         d = cues.get(n)
-        return "N/A" if not d else (f"{p}{d['val']:,.2f}" if n in ("India VIX", "Brent Crude", "USD/INR") else f"{p}{d['val']:,.1f}")
+        if not d:
+            return "N/A"
+        return f"{p}{d['val']:,.2f}" if n in ("India VIX", "Brent Crude", "USD/INR") else f"{p}{d['val']:,.1f}"
 
     def fc(n):
         return f"({cues[n]['chg']:+.2f}%)" if n in cues else ""
 
-    pts = (1 if cues.get("Nifty 50", {}).get("chg", 0) > 0 else 0)
-    pts += (1 if cues.get("Nasdaq", {}).get("chg", 0) > 0.2 else (-1 if cues.get("Nasdaq", {}).get("chg", 0) < -0.5 else 0))
-    pts += (1 if cues.get("S&P 500", {}).get("chg", 0) > 0.2 else (-1 if cues.get("S&P 500", {}).get("chg", 0) < -0.5 else 0))
-    pts -= (1 if cues.get("India VIX", {}).get("val", 15) > 18 else 0)
+    pts = 1 if cues.get("Nifty 50", {}).get("chg", 0) > 0 else 0
+    pts += 1 if cues.get("Nasdaq", {}).get("chg", 0) > 0.2 else (-1 if cues.get("Nasdaq", {}).get("chg", 0) < -0.5 else 0)
+    pts += 1 if cues.get("S&P 500", {}).get("chg", 0) > 0.2 else (-1 if cues.get("S&P 500", {}).get("chg", 0) < -0.5 else 0)
+    pts -= 1 if cues.get("India VIX", {}).get("val", 15) > 18 else 0
     mood = "🟢 POSITIVE / RISK-ON" if pts >= 2 else ("🔴 CAUTIOUS / VOLATILE" if pts <= -1 else "🟡 NEUTRAL / STOCK-SPECIFIC")
 
     block = (
@@ -1539,7 +1535,9 @@ def analyze_technicals_and_plot(symbol, chart_path=None, subtitle_tag="", side="
 
         mc = mpf.make_marketcolors(up="#16a34a", down="#dc2626", inherit=True)
         style = mpf.make_mpf_style(marketcolors=mc, gridstyle=":", facecolor="#ffffff")
-        title = f"{symbol}{s_lbl} | CMP: Rs.{cmp:.2f} | 5D: {runup_5d:+.1f}% | Vol: {vol_ratio:.1f}x" + (f" | {subtitle_tag}" if subtitle_tag else "")
+        title = f"{symbol}{s_lbl} | CMP: Rs.{cmp:.2f} | 5D: {runup_5d:+.1f}% | Vol: {vol_ratio:.1f}x"
+        if subtitle_tag:
+            title += f" | {subtitle_tag}"
         kwargs = dict(type="candle", volume=True, addplot=apds, hlines=hlines, style=style, title=title, figsize=(11, 6.5), savefig=dict(fname=chart_path, dpi=130, bbox_inches="tight"))
         if pa.get("alines") and side == "LONG":
             try:
@@ -1595,16 +1593,20 @@ def slim_for_ai(d):
 
 def analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, stage2=None, fo_oi=None, is_weekend_deep=False):
     ctx = "Weekend High-Impact Catalyst for Monday Open" if is_weekend_deep else "Live/After-Market Filing Alert"
+    st2_json = json.dumps(slim_for_ai(stage2)) if stage2 else "N/A"
+    dlv_json = json.dumps(deliv) if deliv else "N/A"
+    oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
+    pdf_part = pdf_text[:8500] if pdf_text else "Headline only."
     prompt = f"""
 You are a senior Indian Equity Momentum, Volume Spread Absorption (Effort vs Result), Options OI & Price Action Analyst ({ctx}).
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']} | Nifty500: {meta['is_n500']}
 HEADLINE: {headline}
 DAILY TECHNICALS & ABSORPTION: {json.dumps(slim_for_ai(tech))}
-WEEKLY STAGE-2/4 & ABSORPTION: {json.dumps(slim_for_ai(stage2)) if stage2 else "N/A"}
-BC DELIVERY: {json.dumps(deliv) if deliv else "N/A"}
-F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"}
+WEEKLY STAGE-2/4 & ABSORPTION: {st2_json}
+BC DELIVERY: {dlv_json}
+F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
-PDF EXCERPT: {pdf_text[:8500] if pdf_text else "Headline only."}
+PDF EXCERPT: {pdf_part}
 
 RULES:
 1. REJECT ("pass_alert": false) routine compliance, tiny subsidiary incorporation, or non-binding MoU.
@@ -1620,13 +1622,15 @@ Return ONLY valid JSON:
 
 
 def analyze_accumulation_with_ai(cand, tech, base_prob, stage2=None, fo_oi=None):
+    st2_json = json.dumps(slim_for_ai(stage2)) if stage2 else "N/A"
+    oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
     prompt = f"""
 You are a senior Institutional Order-Flow, Buying Absorption (Effort vs Result) & Options OI Strategist (NSE Nifty 500 & F&O).
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: {cand['meta']['is_fno']}
 BC DELIVERY ({cand['bhav_date']}): Deliv {cand['deliv_pct']}% (5D avg {cand['avg_5d_deliv_pct']}%), Qty {cand['deliv_qty_ratio']}x, Val Rs.{cand['deliv_val_cr']}Cr, 1D {cand['chg_1d_pct']:+.2f}%, Streak {cand['buildup_3d_streak']}/3d.
 DAILY TECHNICALS & ABSORPTION: {json.dumps(slim_for_ai(tech))}
-WEEKLY STAGE-2 & ABSORPTION: {json.dumps(slim_for_ai(stage2)) if stage2 else "N/A"}
-F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"}
+WEEKLY STAGE-2 & ABSORPTION: {st2_json}
+F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
 
 Confirm genuine SILENT ACCUMULATION / BUYING ABSORPTION (factor BOS trigger, F&O OI, Stage-2). If Selling Absorption trap or poor R:R -> pass_alert: false. Never write "Bhavcopy" — use "BC".
@@ -1637,13 +1641,15 @@ Return ONLY valid JSON:
 
 
 def analyze_distribution_with_ai(cand, tech, base_prob, stage4=None, fo_oi=None):
+    st4_json = json.dumps(slim_for_ai(stage4)) if stage4 else "N/A"
+    oi_json = json.dumps(fo_oi) if fo_oi else "N/A"
     prompt = f"""
 You are a senior Institutional Short-Selling, Selling Absorption (Effort vs Result) & F&O OI Strategist.
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: True
 BC DISTRIBUTION ({cand['bhav_date']}): Deliv {cand['deliv_pct']}% (5D avg {cand['avg_5d_deliv_pct']}%), Qty {cand['deliv_qty_ratio']}x, Val Rs.{cand['deliv_val_cr']}Cr, 1D {cand['chg_1d_pct']:+.2f}%, Weak ClosePos {cand['close_pos_pct']}%.
 DAILY TECHNICALS & ABSORPTION (short_sl ABOVE entry, short_t1/t2 BELOW): {json.dumps(slim_for_ai(tech))}
-WEEKLY TREND & ABSORPTION: {json.dumps(slim_for_ai(stage4)) if stage4 else "N/A"}
-F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "N/A"}
+WEEKLY TREND & ABSORPTION: {st4_json}
+F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE SHORT PROB: {base_prob}%
 
 Confirm genuine INSTITUTIONAL DISTRIBUTION / SELLING ABSORPTION short setup. SL MUST be ABOVE entry, Targets BELOW entry. Reject if strong Buying Absorption at support. Never write "Bhavcopy" — use "BC".
@@ -1654,12 +1660,14 @@ Return ONLY valid JSON:
 
 
 def analyze_stage2_with_ai(meta, st2, deliv, base_prob, fo_oi=None):
+    dlv_json = json.dumps(deliv) if deliv else "N/A"
+    oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
     prompt = f"""
 You are a master Stan Weinstein Stage-2, Effort-vs-Result Absorption & Price Action Positional Strategist.
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']}
 WEEKLY STAGE-2, PATTERNS & ABSORPTION: {json.dumps(slim_for_ai(st2))}
-BC DELIVERY: {json.dumps(deliv) if deliv else "N/A"}
-F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"}
+BC DELIVERY: {dlv_json}
+F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
 
 Verify Stage-2 positional setup. Factor Buying/Selling Absorption, Green Volume, RS, Fundamentals & F&O OI. Never write "Bhavcopy" — use "BC".
@@ -1670,12 +1678,14 @@ Return ONLY valid JSON:
 
 
 def analyze_stage4_with_ai(meta, st4, deliv, base_prob, fo_oi=None):
+    dlv_json = json.dumps(deliv) if deliv else "N/A"
+    oi_json = json.dumps(fo_oi) if fo_oi else "N/A"
     prompt = f"""
 You are a master Stan Weinstein Stage-4 Breakdown, Selling Absorption & F&O Positional Short Strategist.
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: True
 WEEKLY STAGE-4 & ABSORPTION (wk_short_sl ABOVE entry, wk_short_t1/t2 BELOW): {json.dumps(slim_for_ai(st4))}
-BC DELIVERY: {json.dumps(deliv) if deliv else "N/A"}
-F&O OPTION CHAIN OI: {json.dumps(fo_oi) if fo_oi else "N/A"}
+BC DELIVERY: {dlv_json}
+F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE SHORT PROB: {base_prob}%
 
 Verify Stage-4 F&O Positional Short. SL MUST be ABOVE entry, Targets BELOW entry. Never write "Bhavcopy" — use "BC".
@@ -1698,6 +1708,8 @@ def run_test_mode():
     fo_cnt, fo_dt = len(fo_cache.get("stocks", {})), fo_cache.get("date", "None")
 
     ai_ping = call_gemini("Reply in 1 short Tanglish line: Dual-Side BUY+SHORT + Absorption + F&O OI Sniper Bot ready!", expect_json=False)
+    ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
+
     chart_file = "/tmp/test_chart.png"
     tech = analyze_technicals_and_plot("RELIANCE", chart_path=chart_file)
     st2 = get_symbol_stage2_and_fundamentals("RELIANCE")
@@ -1708,6 +1720,7 @@ def run_test_mode():
     all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech) and len(bhav_days) >= 2 and fo_cnt > 50
     hdr = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS (BUY + SHORT + ABSORPTION)</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
     ab_line = format_absorption_line(tech.get("absorption") if tech else None, rel_deliv) or "⚖️ <b>Effort vs Result:</b> Neutral (No extreme absorption today)\n"
+    rel_cmp = tech["cmp"] if tech else "Err"
 
     report = (
         f"{hdr}\n\n{cues_block}\n\n"
@@ -1716,12 +1729,12 @@ def run_test_mode():
         f"• <b>News Feeds:</b> NSE RSS: {stats['nse_rss']} | BSE RSS: {stats['bse_rss']} (Matched: {len(filings)})\n"
         f"• <b>BC Cache:</b> {len(bhav_days)} trading days (Latest: {latest_bhav})\n"
         f"• <b>F&amp;O Option Chain Cache:</b> {fo_cnt} stocks (Latest: {fo_dt})\n"
-        f"• <b>Gemini AI:</b> {esc(ai_ping if ai_ping else f'FAILED ({LAST_GEMINI_ERROR})')}\n"
+        f"• <b>Gemini AI:</b> {esc(ai_status)}\n"
         f"{ab_line}"
         f"{format_patterns_line(tech.get('pa') if tech else None)}"
         f"{format_fo_oi_line(rel_oi)}"
         f"{format_stage2_booster_line(st2)}"
-        f"• <b>RELIANCE Sample:</b> CMP ₹{tech['cmp'] if tech else 'Err'} | Win Prob: <b>{base_prob}%</b>"
+        f"• <b>RELIANCE Sample:</b> CMP ₹{rel_cmp} | Win Prob: <b>{base_prob}%</b>"
     )
     send_chart_and_report(chart_file, f"📊 RELIANCE Test Chart | {now.strftime('%d %b %Y')}", report)
 
@@ -1729,7 +1742,9 @@ def run_test_mode():
 # ================== MODE 1: LIVE & AFTER-MARKET NEWS ==================
 def run_live_mode():
     now = datetime.now(IST)
-    today_key, today_str, prev_str = now.strftime("%Y-%m-%d"), now.strftime("%Y%m%d"), (now - timedelta(days=1)).strftime("%Y%m%d")
+    today_key = now.strftime("%Y-%m-%d")
+    today_str = now.strftime("%Y%m%d")
+    prev_str = (now - timedelta(days=1)).strftime("%Y%m%d")
     is_wknd_win = (now.weekday() == 4 and now.hour >= 15) or now.weekday() in (5, 6)
 
     universe = get_universe_map()
@@ -1800,10 +1815,14 @@ def run_live_mode():
         tag = "F&O + Nifty 500" if meta["is_fno"] else "Nifty 500"
         mcap_v = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
         mcap_txt = f"₹{mcap_v:,.0f} Cr" if mcap_v else "N/A"
-        deliv_line = f"📦 <b>BC Delivery ({deliv['bhav_date']}):</b> {deliv['deliv_pct']}% (<b>{deliv['deliv_qty_ratio']}x</b> 5D avg | ₹{deliv['deliv_val_cr']} Cr)\n" if deliv else ""
+        deliv_line = ""
+        if deliv:
+            deliv_line = f"📦 <b>BC Delivery ({deliv['bhav_date']}):</b> {deliv['deliv_pct']}% (<b>{deliv['deliv_qty_ratio']}x</b> 5D avg | ₹{deliv['deliv_val_cr']} Cr)\n"
         ab_line = format_absorption_line(tech.get("absorption"), deliv)
+        pa_line = format_patterns_line(tech.get("pa")) if not is_neg else ""
         warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + gate_warns))
         warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ No major red flags"
+        vwap_txt = tech["vwap_15m"] if tech.get("vwap_15m") else "N/A"
 
         short_cap = (
             f"{icon} <b>AI NEWS ALERT: {esc(meta['symbol'])}</b> ({esc(tag)}){super_badge}\n"
@@ -1816,9 +1835,8 @@ def run_live_mode():
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"<b>Event/Impact:</b> {esc(ai.get('order_impact', 'N/A'))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
             f"<b>Source/Time:</b> {esc(f['source'])} | {esc(f['time'])}\n"
-            f"{deliv_line}{ab_line}{format_fo_oi_line(fo_oi)}"
-            f"{format_patterns_line(tech.get('pa')) if not is_neg else ''}{format_stage2_booster_line(st2)}"
-            f"📊 <b>Chart:</b> {esc(tech['structure'])} | 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | VWAP(15m): ₹{tech['vwap_15m'] or 'N/A'}\n\n"
+            f"{deliv_line}{ab_line}{format_fo_oi_line(fo_oi)}{pa_line}{format_stage2_booster_line(st2)}"
+            f"📊 <b>Chart:</b> {esc(tech['structure'])} | 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | VWAP(15m): ₹{vwap_txt}\n\n"
             f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {win_prob}%</b>\n"
             f"• <b>Entry Zone:</b> {esc(ai.get('entry_zone'))}\n"
             f"• <b>Stop-Loss:</b> {esc(ai.get('stop_loss'))}\n"
@@ -1826,7 +1844,7 @@ def run_live_mode():
             f"• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
             f"🧠 <b>AI Notes:</b>\n{format_notes(ai.get('summary_tanglish'))}\n\n"
             f"<b>Risk Checks:</b>\n{warn_txt}\n"
-            f"📄 <a href=\"{pdf_url}\">Original Exchange Filing PDF</a>"
+            f'📄 <a href="{pdf_url}">Original Exchange Filing PDF</a>'
         )
         send_chart_and_report(chart_file, short_cap, full_report)
         sent_sym_days.add(sym_day)
@@ -1866,7 +1884,8 @@ def run_live_mode():
 # ================== MONDAY WEEKLY MASTER BUY & SHORT LIST ==================
 def run_monday_master_buy_list(cues_block, cues_data):
     now = datetime.now(IST)
-    today_key, cutoff_4d = now.strftime("%Y-%m-%d"), (now - timedelta(days=4)).strftime("%Y-%m-%d")
+    today_key = now.strftime("%Y-%m-%d")
+    cutoff_4d = (now - timedelta(days=4)).strftime("%Y-%m-%d")
     universe = get_universe_map()
     _, by_sym, _ = build_lookup_tables(universe)
     bhav_days = load_json(BHAV_CACHE, {}).get("days", {})
@@ -1972,35 +1991,51 @@ def run_monday_master_buy_list(cues_block, cues_data):
         parts = [f"PCR {oi['pcr']}"]
         if oi.get("pe_support"):
             pe = oi["pe_support"]
-            parts.append(f"PE {pe['strike_str']} ({' '.join(pe['buildup_type'].split()[:2])})")
+            pe_tag = " ".join(pe["buildup_type"].split()[:2])
+            parts.append(f"PE {pe['strike_str']} ({pe_tag})")
         if oi.get("ce_resistance"):
             ce = oi["ce_resistance"]
-            parts.append(f"CE {ce['strike_str']} ({' '.join(ce['buildup_type'].split()[:2])})")
-        return f"\n   ⛓️ {' | '.join(parts)}"
+            ce_tag = " ".join(ce["buildup_type"].split()[:2])
+            parts.append(f"CE {ce['strike_str']} ({ce_tag})")
+        return "\n   ⛓️ " + " | ".join(parts)
 
     hdr = f"🎯 <b>MONDAY WEEKLY MASTER BUY &amp; SHORT LIST ({now.strftime('%d %b %Y')})</b>" if final_shorts else f"🎯 <b>MONDAY WEEKLY MASTER BUY LIST ({now.strftime('%d %b %Y')})</b>"
     lines = [hdr, "<i>BC + Stage-2/4 Weekly + Weekend News merge panni indha vaarathukkaana Top Actionable Calls:</i>\n", cues_block]
 
-    super_picks, top_singles = [x for x in final_picks if x["n_eng"] >= 2], [x for x in final_picks if x["n_eng"] == 1]
+    super_picks = [x for x in final_picks if x["n_eng"] >= 2]
+    top_singles = [x for x in final_picks if x["n_eng"] == 1]
+
     if super_picks:
         lines.append("\n────────────\n🔥 <b>SUPER CONFLUENCE BUYS (2+ Engines Matched — Highest Prob):</b>")
         for idx, sp in enumerate(super_picks, 1):
             rr = round((sp["t1"] - sp["entry"]) / max(sp["entry"] - sp["sl"], 0.01), 1)
-            lines.append(f"\n{idx}. <b>{esc(sp['symbol'])}</b> [{'F&amp;O' if sp['is_fno'] else 'N500'}] — <b>{esc(sp['trade_type'])}</b> | 🎲 <b>{sp['final_prob']}%</b>\n   🔗 Matched: <b>{esc(' + '.join(sorted(sp['engines'])))}</b>\n   🎯 Buy: <b>₹{sp['entry']}</b> | SL: <b>₹{sp['sl']}</b> | T1: <b>₹{sp['t1']}</b> (R:R 1:{rr}){compact_oi(sp['symbol'], sp['entry'], sp['is_fno'])}")
+            seg_tag = "F&amp;O" if sp["is_fno"] else "N500"
+            eng_s = esc(" + ".join(sorted(sp["engines"])))
+            oi_s = compact_oi(sp["symbol"], sp["entry"], sp["is_fno"])
+            lines.append(f"\n{idx}. <b>{esc(sp['symbol'])}</b> [{seg_tag}] — <b>{esc(sp['trade_type'])}</b> | 🎲 <b>{sp['final_prob']}%</b>\n   🔗 Matched: <b>{eng_s}</b>\n   🎯 Buy: <b>₹{sp['entry']}</b> | SL: <b>₹{sp['sl']}</b> | T1: <b>₹{sp['t1']}</b> (R:R 1:{rr}){oi_s}")
 
     if top_singles:
         lines.append("\n────────────\n✅ <b>TOP HIGH-PROBABILITY BUYS (This Week):</b>")
         for idx, tp in enumerate(top_singles, len(super_picks) + 1):
             rr = round((tp["t1"] - tp["entry"]) / max(tp["entry"] - tp["sl"], 0.01), 1)
-            lines.append(f"\n{idx}. <b>{esc(tp['symbol'])}</b> [{'F&amp;O' if tp['is_fno'] else 'N500'}] — <b>{esc(tp['trade_type'])}</b> | 🎲 <b>{tp['final_prob']}%</b>\n   📌 Source: {esc(' + '.join(sorted(tp['engines'])))}\n   🎯 Buy: <b>₹{tp['entry']}</b> | SL: <b>₹{tp['sl']}</b> | T1: <b>₹{tp['t1']}</b> (R:R 1:{rr}){compact_oi(tp['symbol'], tp['entry'], tp['is_fno'])}")
+            seg_tag = "F&amp;O" if tp["is_fno"] else "N500"
+            eng_s = esc(" + ".join(sorted(tp["engines"])))
+            oi_s = compact_oi(tp["symbol"], tp["entry"], tp["is_fno"])
+            lines.append(f"\n{idx}. <b>{esc(tp['symbol'])}</b> [{seg_tag}] — <b>{esc(tp['trade_type'])}</b> | 🎲 <b>{tp['final_prob']}%</b>\n   📌 Source: {eng_s}\n   🎯 Buy: <b>₹{tp['entry']}</b> | SL: <b>₹{tp['sl']}</b> | T1: <b>₹{tp['t1']}</b> (R:R 1:{rr}){oi_s}")
 
     if final_shorts:
         lines.append("\n────────────\n🔻 <b>TOP F&amp;O SHORT PICKS (SELL / PE Watchlist):</b>")
         for idx, sh in enumerate(final_shorts, 1):
             rr = round((sh["entry"] - sh["t1"]) / max(sh["sl"] - sh["entry"], 0.01), 1)
-            lines.append(f"\n{idx}. <b>{esc(sh['symbol'])}</b> [F&amp;O] — <b>{esc(sh['trade_type'])}</b> | 🎲 <b>{sh['final_prob']}%</b>\n   {'🔗 Matched' if sh['n_eng'] >= 2 else '📌 Source'}: <b>{esc(' + '.join(sorted(sh['engines'])))}</b>\n   🎯 Sell: <b>₹{sh['entry']}</b> | SL: <b>₹{sh['sl']}</b> | T1: <b>₹{sh['t1']}</b> (R:R 1:{rr}){compact_oi(sh['symbol'], sh['entry'], True)}")
+            src_lbl = "🔗 Matched" if sh["n_eng"] >= 2 else "📌 Source"
+            eng_s = esc(" + ".join(sorted(sh["engines"])))
+            oi_s = compact_oi(sh["symbol"], sh["entry"], True)
+            lines.append(f"\n{idx}. <b>{esc(sh['symbol'])}</b> [F&amp;O] — <b>{esc(sh['trade_type'])}</b> | 🎲 <b>{sh['final_prob']}%</b>\n   {src_lbl}: <b>{eng_s}</b>\n   🎯 Sell: <b>₹{sh['entry']}</b> | SL: <b>₹{sh['sl']}</b> | T1: <b>₹{sh['t1']}</b> (R:R 1:{rr}){oi_s}")
 
-    exec_tip = "⚠️ Global cues cautious-aa irukkurathala 9:15 AM-la chase pannaatheenga — first 15-min candle / dip-la support hold aana Buy, resistance reject aana F&O Short edunga." if "CAUTIOUS" in cues_data.get("mood", "") else "📌 First 15-min Opening Range / VWAP hold confirm aanathum entry edunga; Gap-up/down >4% aana retest-kku wait pannunga."
+    if "CAUTIOUS" in cues_data.get("mood", ""):
+        exec_tip = "⚠️ Global cues cautious-aa irukkurathala 9:15 AM-la chase pannaatheenga — first 15-min candle / dip-la support hold aana Buy, resistance reject aana F&O Short edunga."
+    else:
+        exec_tip = "📌 First 15-min Opening Range / VWAP hold confirm aanathum entry edunga; Gap-up/down >4% aana retest-kku wait pannunga."
     lines.append(f"\n────────────\n<b>9:15 AM Execution Rule:</b>\n{exec_tip}")
 
     for fp in final_picks:
@@ -2026,7 +2061,13 @@ def run_premarket_mode():
         send_telegram_text(f"🌅 <b>PRE-MARKET BRIEF ({now.strftime('%d %b %Y')})</b>\n\n{cues_block}\n\nHigh-impact corporate filings ethuvum trigger aagala. Monday Master List &amp; BC watchlist follow pannunga.")
         return
 
-    prompt = f"Indian Market Pre-Open Strategist ({now.strftime('%d %b %Y')}). Mood: {cues_data['mood']} | Nifty: {cues_data['nifty_regime']}. Crisp Tanglish+English morning brief from these verified alerts (Top Buy Picks, F&O Short/Negative Watchlist, 9:15 AM rule). Never write 'Bhavcopy' — use 'BC'. Under 350 words:\n{json.dumps(items, indent=2)}"
+    prompt = (
+        f"Indian Market Pre-Open Strategist ({now.strftime('%d %b %Y')}). "
+        f"Mood: {cues_data['mood']} | Nifty: {cues_data['nifty_regime']}. "
+        "Crisp Tanglish+English morning brief from these verified alerts "
+        "(Top Buy Picks, F&O Short/Negative Watchlist, 9:15 AM rule). "
+        "Never write 'Bhavcopy' — use 'BC'. Under 350 words:\n" + json.dumps(items, indent=2)
+    )
     report = call_gemini(prompt, expect_json=False)
     if report:
         send_telegram_text(f"🌅 <b>DAILY PRE-MARKET AI BRIEF ({now.strftime('%d %b %Y')})</b>\n\n{cues_block}\n\n────────────\n{md_to_tg_html(report)}")
@@ -2035,7 +2076,11 @@ def run_premarket_mode():
 # ================== MODE 3: SUNDAY WEEKEND GAMEPLAN ==================
 def run_weekend_mode():
     now = datetime.now(IST)
-    today_key, fri_str, sun_str, cutoff_3d = now.strftime("%Y-%m-%d"), (now - timedelta(days=2)).strftime("%Y%m%d"), now.strftime("%Y%m%d"), (now - timedelta(days=3)).strftime("%Y-%m-%d")
+    today_key = now.strftime("%Y-%m-%d")
+    fri_str = (now - timedelta(days=2)).strftime("%Y%m%d")
+    sun_str = now.strftime("%Y%m%d")
+    cutoff_3d = (now - timedelta(days=3)).strftime("%Y-%m-%d")
+
     universe = get_universe_map()
     _, by_sym, _ = build_lookup_tables(universe)
     bhav_days = update_bhavcopy_cache(universe, 6)
@@ -2104,7 +2149,8 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
         if sym in by_sym:
             meta = by_sym[sym]
             reason = str(nc.get("reason", ""))
-            neg_disp.append(f"• <b>{esc(sym)}</b> [{'F&O' if meta['is_fno'] else 'Nifty 500'}]: {esc(reason)}")
+            seg_tag = "F&O" if meta["is_fno"] else "Nifty 500"
+            neg_disp.append(f"• <b>{esc(sym)}</b> [{seg_tag}]: {esc(reason)}")
             if meta["is_fno"]:
                 tq = analyze_technicals_and_plot(sym, chart_path=None)
                 if tq:
@@ -2120,7 +2166,9 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
         cmp_s = f"CMP ₹{tq['cmp']} | {esc(tq['structure'])}" if tq else "Check 9:15 AM open"
         dlv_s = f" | 📦 {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x)" if dlv else ""
         st2_t = " | ✅Stage-2" if (st2 and st2["stage2_confirmed"]) else ""
-        lines.append(f"\n{idx}. <b>{esc(rp['symbol'])}</b> [{'F&O' if rp['meta']['is_fno'] else 'Nifty 500'}] — <b>{esc(rp['item'].get('trade_type', 'SWING'))}</b> | 🎲 <b>{rp['win_prob']}%</b>{' 🔥<b>SUPER PICK</b>' if rp['is_super'] else ''}{st2_t}\n   • {esc(rp['item'].get('catalyst'))}\n   📊 {cmp_s}{dlv_s}")
+        seg_tag = "F&O" if rp["meta"]["is_fno"] else "Nifty 500"
+        sup_b = " 🔥<b>SUPER PICK</b>" if rp["is_super"] else ""
+        lines.append(f"\n{idx}. <b>{esc(rp['symbol'])}</b> [{seg_tag}] — <b>{esc(rp['item'].get('trade_type', 'SWING'))}</b> | 🎲 <b>{rp['win_prob']}%</b>{sup_b}{st2_t}\n   • {esc(rp['item'].get('catalyst'))}\n   📊 {cmp_s}{dlv_s}")
     if neg_disp:
         lines.extend(["\n────────────\n<b>2. Negative / Short Watchlist Filings 🔴</b>"] + neg_disp)
     if res.get("monday_strategy_tanglish"):
@@ -2132,7 +2180,8 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
     for idx_d, rp in enumerate(ranked_pos[:5], 1):
         sym, meta, dlv, st2, filing, is_sup = rp["symbol"], rp["meta"], rp["deliv"], rp["stage2"], rp["filing"], rp["is_super"]
         chart_file = f"/tmp/wk_{sym}.png"
-        tech = analyze_technicals_and_plot(sym, chart_path=chart_file, subtitle_tag=f"Deliv: {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x)" if dlv else "")
+        sub_tag = f"Deliv: {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x)" if dlv else ""
+        tech = analyze_technicals_and_plot(sym, chart_path=chart_file, subtitle_tag=sub_tag)
         if not tech:
             continue
         fo_oi = get_symbol_fo_oi_summary(sym, tech["cmp"], fo_cache) if meta["is_fno"] else None
@@ -2148,19 +2197,29 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
         warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
         warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Monday setup"
         mcap_v = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
+        mcap_txt = f"₹{mcap_v:,.0f} Cr" if mcap_v else "N/A"
+        seg_tag = "F&O + Nifty 500" if meta["is_fno"] else "Nifty 500"
+        sup_b = " 🔥<b>SUPER PICK (News + BC)</b>" if is_sup else ""
+        dlv_line = ""
+        if dlv:
+            dlv_line = f"📦 <b>Friday BC ({dlv['bhav_date']}):</b> {dlv['deliv_pct']}% (<b>{dlv['deliv_qty_ratio']}x</b> | ₹{dlv['deliv_val_cr']} Cr)\n"
+        pdf_line = f'\n📄 <a href="{v_pdf}">Original Exchange Filing PDF</a>' if v_pdf else ""
 
-        short_cap = f"🚀 <b>MONDAY PICK #{idx_d}: {esc(sym)}</b> ({'F&O + Nifty 500' if meta['is_fno'] else 'Nifty 500'}){' 🔥<b>SUPER PICK (News + BC)</b>' if is_sup else ''}\n<b>ACTION: {esc(action_txt)}</b>\n<b>{esc(ttype)}</b> | 🎲 Win Prob: <b>{wp}%</b> | CMP: ₹{tech['cmp']} | Mcap: {f'₹{mcap_v:,.0f} Cr' if mcap_v else 'N/A'}"
+        short_cap = (
+            f"🚀 <b>MONDAY PICK #{idx_d}: {esc(sym)}</b> ({seg_tag}){sup_b}\n"
+            f"<b>ACTION: {esc(action_txt)}</b>\n"
+            f"<b>{esc(ttype)}</b> | 🎲 Win Prob: <b>{wp}%</b> | CMP: ₹{tech['cmp']} | Mcap: {mcap_txt}"
+        )
         full_rep = (
             f"📅 <b>{esc(sym)} — MONDAY FULL TRADE PLAN</b> ({esc(ai.get('category', 'Catalyst'))})\n"
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"<b>Catalyst/Impact:</b> {esc(ai.get('order_impact', rp['item'].get('impact', 'N/A')))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
-            f"{f'📦 <b>Friday BC ({dlv[\"bhav_date\"]}):</b> {dlv[\"deliv_pct\"]}% (<b>{dlv[\"deliv_qty_ratio\"]}x</b> | ₹{dlv[\"deliv_val_cr\"]} Cr)\n' if dlv else ''}"
-            f"{format_absorption_line(tech.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
+            f"{dlv_line}{format_absorption_line(tech.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
             f"📊 <b>Stats:</b> 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | EMA20: ₹{tech['ema20']} | EMA50: ₹{tech['ema50']}\n\n"
             f"🎯 <b>Trade Type:</b> <b>{esc(ttype)}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
             f"• <b>Entry Zone:</b> {esc(ez)}\n• <b>Stop-Loss:</b> {esc(sl_s)}\n• <b>Targets:</b> T1: {esc(t1_s)} | T2: {esc(t2_s)}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward', '1:2.0'))}\n\n"
             f"🧠 <b>AI Monday Notes:</b>\n{format_notes(ai.get('summary_tanglish') or [rp['item'].get('catalyst'), rp['item'].get('impact')])}\n\n"
-            f"<b>Risk Checks:</b>\n{warn_txt}" + (f"\n📄 <a href=\"{v_pdf}\">Original Exchange Filing PDF</a>" if v_pdf else "")
+            f"<b>Risk Checks:</b>\n{warn_txt}{pdf_line}"
         )
         send_chart_and_report(chart_file, short_cap, full_rep)
         if "AVOID" not in action_txt:
@@ -2202,9 +2261,11 @@ def run_accumulation_mode():
         lines = [f"🕵️‍♂️ <b>BC SILENT ACCUMULATION RADAR ({latest_dt})</b>", f"<i>Above 50 EMA Uptrend + Smart Money Delivery Buildup ({len(uptrend)} Qualified):</i>\n"]
         for idx, c in enumerate(uptrend[:10], 1):
             pats = c["tech_pre"].get("pa", {}).get("patterns", [])
+            pat_s = f" | 📐 {esc(pats[0])}" if pats else ""
             ab_st = c["tech_pre"].get("absorption", {}).get("status", "NONE")
             ab_b = " | 🟢Abs+BOS" if ab_st == "BUY_ABSORPTION_BOS" else (" | 🕵️Abs" if ab_st == "BUY_ABSORPTION_BUILDING" else "")
-            lines.append(f"{idx}. <b>{esc(c['symbol'])}</b> [{'F&amp;O' if c['meta']['is_fno'] else 'N500'}] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> (5D avg {c['avg_5d_deliv_pct']}%) | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr | Streak: {c['buildup_3d_streak']}/3d" + (f" | 📐 {esc(pats[0])}" if pats else ""))
+            seg_tag = "F&amp;O" if c["meta"]["is_fno"] else "N500"
+            lines.append(f"{idx}. <b>{esc(c['symbol'])}</b> [{seg_tag}] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> (5D avg {c['avg_5d_deliv_pct']}%) | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr | Streak: {c['buildup_3d_streak']}/3d{pat_s}")
         if skipped:
             lines.append(f"\n🛡️ <i>Auto-Skipped (Below 50 EMA / Red Vol): {', '.join(skipped)}</i>")
         lines.append("\n👇 <i>Keela Top BUY picks-kku Chart + Absorption + F&amp;O OI + Entry / SL / Targets varuthu...</i>")
@@ -2217,7 +2278,8 @@ def run_accumulation_mode():
                 break
             sym = c["symbol"]
             cf = f"/tmp/acc_{sym}.png"
-            tech = analyze_technicals_and_plot(sym, chart_path=cf, subtitle_tag=f"Deliv: {c['deliv_pct']}% ({c['deliv_qty_ratio']}x, Rs.{c['deliv_val_cr']}Cr)")
+            sub_t = f"Deliv: {c['deliv_pct']}% ({c['deliv_qty_ratio']}x, Rs.{c['deliv_val_cr']}Cr)"
+            tech = analyze_technicals_and_plot(sym, chart_path=cf, subtitle_tag=sub_t)
             if not tech:
                 continue
             fo_oi = get_symbol_fo_oi_summary(sym, tech["cmp"], fo_cache) if c["meta"]["is_fno"] else None
@@ -2228,8 +2290,17 @@ def run_accumulation_mode():
                 continue
             action_txt, wp, g_warns = determine_action_verdict(tech=tech, stage2=st2, win_prob=parse_win_prob(ai.get("win_probability"), bp))
             warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
+            warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean accumulation structure"
             mcap_v = tech.get("mcap_cr") or (st2.get("mcap_cr") if st2 else None)
-            short_cap = f"🕵️‍♂️ <b>SILENT ACCUMULATION: {esc(sym)}</b> ({'F&O + Nifty 500' if c['meta']['is_fno'] else 'Nifty 500'})\n<b>ACTION: {esc(action_txt)}</b>\n<b>{esc(ai.get('accumulation_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\nCMP: ₹{tech['cmp']} | Mcap: {f'₹{mcap_v:,.0f} Cr' if mcap_v else 'N/A'} | Deliv: <b>{c['deliv_pct']}% ({c['deliv_qty_ratio']}x)</b>"
+            mcap_txt = f"₹{mcap_v:,.0f} Cr" if mcap_v else "N/A"
+            seg_tag = "F&O + Nifty 500" if c["meta"]["is_fno"] else "Nifty 500"
+
+            short_cap = (
+                f"🕵️‍♂️ <b>SILENT ACCUMULATION: {esc(sym)}</b> ({seg_tag})\n"
+                f"<b>ACTION: {esc(action_txt)}</b>\n"
+                f"<b>{esc(ai.get('accumulation_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\n"
+                f"CMP: ₹{tech['cmp']} | Mcap: {mcap_txt} | Deliv: <b>{c['deliv_pct']}% ({c['deliv_qty_ratio']}x)</b>"
+            )
             full_rep = (
                 f"📦 <b>{esc(sym)} — BC DELIVERY BUILDUP &amp; TRADE PLAN ({latest_dt})</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                 f"• <b>Delivery %:</b> {c['deliv_pct']}% (5D Avg: {c['avg_5d_deliv_pct']}%) | <b>Qty:</b> <b>{c['deliv_qty_ratio']}x</b> (₹{c['deliv_val_cr']} Cr | Streak {c['buildup_3d_streak']}/3d)\n"
@@ -2238,7 +2309,7 @@ def run_accumulation_mode():
                 f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                 f"• <b>Entry Zone:</b> {esc(ai.get('entry_zone'))}\n• <b>Stop-Loss:</b> {esc(ai.get('stop_loss'))}\n• <b>Targets:</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
                 f"🧠 <b>AI Smart-Money Notes:</b>\n{format_notes(ai.get('summary_tanglish'))}\n\n"
-                f"<b>Risk Checks:</b>\n" + ("\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean accumulation structure")
+                f"<b>Risk Checks:</b>\n{warn_txt}"
             )
             send_chart_and_report(cf, short_cap, full_rep)
             if "AVOID" not in action_txt and str(ai.get("trade_type", "")) != "AVOID":
@@ -2262,9 +2333,10 @@ def run_accumulation_mode():
         dl = [f"🔴 <b>BC INSTITUTIONAL DISTRIBUTION — F&amp;O SHORT RADAR ({latest_dt})</b>", f"<i>Heavy Delivery Selling + Weak Close + Breakdown ({len(dists)} F&amp;O Stocks):</i>\n"]
         for idx, c in enumerate(dists[:8], 1):
             oi = get_symbol_fo_oi_summary(c["symbol"], c["close"], fo_cache)
+            pcr_s = f" | PCR {oi['pcr']}" if oi else ""
             ab_st = c["tech_pre"].get("absorption", {}).get("status", "NONE")
             ab_b = " | 🔴SellAbs" if ab_st in ("SELL_ABSORPTION_BOS", "SELL_ABSORPTION_WARNING") else ""
-            dl.append(f"{idx}. <b>{esc(c['symbol'])}</b> [F&amp;O] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr" + (f" | PCR {oi['pcr']}" if oi else ""))
+            dl.append(f"{idx}. <b>{esc(c['symbol'])}</b> [F&amp;O] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr{pcr_s}")
         dl.append("\n👇 <i>Keela Top F&amp;O SHORT / PE setups-kku Breakdown Chart + Absorption + F&amp;O OI varuthu...</i>")
         send_telegram_text("\n".join(dl))
         time.sleep(1.5)
@@ -2275,7 +2347,8 @@ def run_accumulation_mode():
                 break
             sym = c["symbol"]
             cf = f"/tmp/dist_{sym}.png"
-            tech = analyze_technicals_and_plot(sym, chart_path=cf, subtitle_tag=f"Dist: {c['deliv_pct']}% ({c['deliv_qty_ratio']}x, Rs.{c['deliv_val_cr']}Cr)", side="SHORT")
+            sub_t = f"Dist: {c['deliv_pct']}% ({c['deliv_qty_ratio']}x, Rs.{c['deliv_val_cr']}Cr)"
+            tech = analyze_technicals_and_plot(sym, chart_path=cf, subtitle_tag=sub_t, side="SHORT")
             if not tech:
                 continue
             fo_oi, st4 = get_symbol_fo_oi_summary(sym, tech["cmp"], fo_cache), get_symbol_stage2_and_fundamentals(sym)
@@ -2285,8 +2358,16 @@ def run_accumulation_mode():
                 continue
             action_txt, wp, g_warns = determine_short_action_verdict(tech=tech, stage4=st4, win_prob=parse_win_prob(ai.get("win_probability"), bp), is_fno=True)
             warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
+            warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean bearish distribution structure"
             mcap_v = tech.get("mcap_cr") or (st4.get("mcap_cr") if st4 else None)
-            short_cap = f"🔴 <b>BC DISTRIBUTION SHORT: {esc(sym)}</b> (F&amp;O)\n<b>ACTION: {esc(action_txt)}</b>\n<b>{esc(ai.get('distribution_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\nCMP: ₹{tech['cmp']} | Mcap: {f'₹{mcap_v:,.0f} Cr' if mcap_v else 'N/A'} | Deliv: <b>{c['deliv_pct']}% ({c['deliv_qty_ratio']}x)</b>"
+            mcap_txt = f"₹{mcap_v:,.0f} Cr" if mcap_v else "N/A"
+
+            short_cap = (
+                f"🔴 <b>BC DISTRIBUTION SHORT: {esc(sym)}</b> (F&amp;O)\n"
+                f"<b>ACTION: {esc(action_txt)}</b>\n"
+                f"<b>{esc(ai.get('distribution_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\n"
+                f"CMP: ₹{tech['cmp']} | Mcap: {mcap_txt} | Deliv: <b>{c['deliv_pct']}% ({c['deliv_qty_ratio']}x)</b>"
+            )
             full_rep = (
                 f"🔴 <b>{esc(sym)} — BC DISTRIBUTION &amp; SHORT PLAN ({latest_dt})</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                 f"• <b>Delivery %:</b> {c['deliv_pct']}% (5D Avg: {c['avg_5d_deliv_pct']}%) | <b>Selling Spike:</b> <b>{c['deliv_qty_ratio']}x</b> (₹{c['deliv_val_cr']} Cr)\n"
@@ -2295,7 +2376,7 @@ def run_accumulation_mode():
                 f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                 f"• <b>Short Entry Zone:</b> {esc(ai.get('entry_zone'))}\n• <b>Stop-Loss (Above):</b> {esc(ai.get('stop_loss'))}\n• <b>Targets (Below):</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
                 f"🧠 <b>AI Bearish Flow Notes:</b>\n{format_notes(ai.get('summary_tanglish'))}\n\n"
-                f"<b>Risk Checks:</b>\n" + ("\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean bearish distribution structure")
+                f"<b>Risk Checks:</b>\n{warn_txt}"
             )
             send_chart_and_report(cf, short_cap, full_rep)
             if str(ai.get("trade_type", "")) != "AVOID":
@@ -2342,7 +2423,12 @@ def run_stage2_weekly_mode():
                 fo_oi = get_symbol_fo_oi_summary(sym, st["cmp"], fo_cache)
                 ab_b = 2.0 if st["absorption"]["status"] == "SELL_ABSORPTION_BOS" else 0.0
                 s4_sc = min(abs(st["rs_3m_pct"]), 35.0) * 0.25 + min(st["red_vol_ratio"], 4.0) * 1.9 + (2.0 if st["base_breakdown"] else 0.0) + (2.0 if (fo_oi and fo_oi["pcr"] <= 0.80) else 0.0) + ab_b
-                s4_hits.append({"symbol": sym, "meta": meta, "st4": st, "deliv": get_symbol_delivery_summary(sym, bhav_days), "fo_oi": fo_oi, "rank_score": round(s4_sc, 2), "est_win_prob": int(max(58, min(86, round(56 + min(abs(st["rs_3m_pct"]), 25) * 0.4 + min(st["red_vol_ratio"], 3.5) * 3.0 + (4 if st["base_breakdown"] else 0) + ab_b))))})
+                s4_hits.append({
+                    "symbol": sym, "meta": meta, "st4": st,
+                    "deliv": get_symbol_delivery_summary(sym, bhav_days), "fo_oi": fo_oi,
+                    "rank_score": round(s4_sc, 2),
+                    "est_win_prob": int(max(58, min(86, round(56 + min(abs(st["rs_3m_pct"]), 25) * 0.4 + min(st["red_vol_ratio"], 3.5) * 3.0 + (4 if st["base_breakdown"] else 0) + ab_b)))),
+                })
                 df_cache[sym] = df_w
 
             if not st["stage2_confirmed"] or not (0.5 <= st["dist_ma30_pct"] <= 30.0) or st["rs_3m_pct"] < 2.0 or st["avg_wk_turnover_cr"] < 25.0:
@@ -2357,7 +2443,13 @@ def run_stage2_weekly_mode():
 
             dlv = get_symbol_delivery_summary(sym, bhav_days)
             ab_b = 2.0 if st["absorption"]["status"] == "BUY_ABSORPTION_BOS" else (1.0 if st["absorption"]["status"] == "BUY_ABSORPTION_BUILDING" else 0.0)
-            sc = min(st["rs_3m_pct"], 35.0) * 0.25 + min(st["vol_exp_w"], 4.0) * 1.8 + max(0.0, (22.0 - st["dist_ma30_pct"]) / 8.0) + (2.0 if pa["trendline_bo"] else 0.0) + (1.8 if (pa["asc_triangle"] or pa["vcp"]) else 0.0) + (1.5 if (pa["w_pattern"] or pa["cup_handle"]) else 0.0) + (1.5 if (dlv and dlv["deliv_pct"] >= 50.0 and dlv["deliv_qty_ratio"] >= 1.3) else 0.0) + ab_b
+            sc = (
+                min(st["rs_3m_pct"], 35.0) * 0.25 + min(st["vol_exp_w"], 4.0) * 1.8
+                + max(0.0, (22.0 - st["dist_ma30_pct"]) / 8.0)
+                + (2.0 if pa["trendline_bo"] else 0.0) + (1.8 if (pa["asc_triangle"] or pa["vcp"]) else 0.0)
+                + (1.5 if (pa["w_pattern"] or pa["cup_handle"]) else 0.0)
+                + (1.5 if (dlv and dlv["deliv_pct"] >= 50.0 and dlv["deliv_qty_ratio"] >= 1.3) else 0.0) + ab_b
+            )
             raw_hits.append({"symbol": sym, "meta": meta, "st2": st, "deliv": dlv, "rank_score": round(sc, 2)})
             df_cache[sym] = df_w
 
@@ -2369,7 +2461,9 @@ def run_stage2_weekly_mode():
             fund = fetch_fundamentals(h["symbol"])
             h["st2"].update(fund)
             if fund["is_loss_making"]:
-                blocked_loss.append(f"{h['symbol']} ({f'ROE {fund[\"roe_pct\"]}%' if fund['roe_pct'] is not None else 'Loss'})")
+                roe_val = fund.get("roe_pct")
+                roe_s = f"ROE {roe_val}%" if roe_val is not None else "Loss"
+                blocked_loss.append(f"{h['symbol']} ({roe_s})")
                 continue
             if fund["fundamental_ok"]:
                 h["rank_score"] += 3.5
@@ -2383,8 +2477,13 @@ def run_stage2_weekly_mode():
             for idx, h in enumerate(qualified[:10], 1):
                 st2 = h["st2"]
                 pats = st2["pa"]["patterns"][:2]
+                pat_s = f"\n   📐 {esc(' + '.join(pats))}" if pats else ""
                 ab_b = " | 🟢Abs" if st2["absorption"]["status"].startswith("BUY_") else ""
-                lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [{'F&amp;O' if h['meta']['is_fno'] else 'N500'}] — ₹{st2['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>{ab_b}\n   📈 RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b> | Green Vol: <b>{st2['vol_exp_w']}x</b> | 30W-MA: ₹{st2['ma30_w']} | {'✅' if st2['fundamental_ok'] else '🟡'} Rev {f'{st2[\"rev_growth_pct\"]:+.0f}%' if st2['rev_growth_pct'] is not None else 'N/A'}" + (f"\n   📐 {esc(' + '.join(pats))}" if pats else ""))
+                seg_tag = "F&amp;O" if h["meta"]["is_fno"] else "N500"
+                f_ic = "✅" if st2["fundamental_ok"] else "🟡"
+                rev_v = st2.get("rev_growth_pct")
+                rev_s = f"{rev_v:+.0f}%" if rev_v is not None else "N/A"
+                lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [{seg_tag}] — ₹{st2['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>{ab_b}\n   📈 RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b> | Green Vol: <b>{st2['vol_exp_w']}x</b> | 30W-MA: ₹{st2['ma30_w']} | {f_ic} Rev {rev_s}{pat_s}")
             if blocked_red or blocked_loss:
                 lines.append("\n────────────")
                 if blocked_red:
@@ -2406,20 +2505,33 @@ def run_stage2_weekly_mode():
                     continue
                 action_txt, wp, g_warns = determine_action_verdict(stage2=st2, win_prob=parse_win_prob(ai.get("win_probability"), h["est_win_prob"]), is_weekly_mode=True)
                 cf = f"/tmp/st2_{sym}.png"
-                plot_weekly_chart(sym, df_cache[sym], st2, cf, subtitle_tag=st2["pa"]["patterns"][0][:22] if st2["pa"]["patterns"] else f"GreenVol: {st2['vol_exp_w']}x", side="LONG")
+                sub_t = st2["pa"]["patterns"][0][:22] if st2["pa"]["patterns"] else f"GreenVol: {st2['vol_exp_w']}x"
+                plot_weekly_chart(sym, df_cache[sym], st2, cf, subtitle_tag=sub_t, side="LONG")
                 warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
-                short_cap = f"🏆 <b>STAGE-2 POSITIONAL #{sent + 1}: {esc(sym)}</b> ({'F&O + Nifty 500' if meta['is_fno'] else 'Nifty 500'})\n<b>ACTION: {esc(action_txt)}</b>\n<b>{esc(ai.get('pattern_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\nCMP: ₹{st2['cmp']} | 30W-MA: ₹{st2['ma30_w']} | RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b>"
+                warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Stage-2 Weekly Positional Setup"
+                seg_tag = "F&O + Nifty 500" if meta["is_fno"] else "Nifty 500"
+                mcap_txt = f"₹{st2['mcap_cr']:,.0f} Cr" if st2.get("mcap_cr") else "N/A"
+                rev_txt = f"{st2['rev_growth_pct']:+.1f}%" if st2.get("rev_growth_pct") is not None else "N/A"
+                eps_txt = f"{st2['eps_growth_pct']:+.1f}%" if st2.get("eps_growth_pct") is not None else "N/A"
+                dlv_line = f"• <b>Latest BC Delivery:</b> {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x | ₹{dlv['deliv_val_cr']} Cr)\n" if dlv else ""
+
+                short_cap = (
+                    f"🏆 <b>STAGE-2 POSITIONAL #{sent + 1}: {esc(sym)}</b> ({seg_tag})\n"
+                    f"<b>ACTION: {esc(action_txt)}</b>\n"
+                    f"<b>{esc(ai.get('pattern_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\n"
+                    f"CMP: ₹{st2['cmp']} | 30W-MA: ₹{st2['ma30_w']} | RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b>"
+                )
                 full_rep = (
                     f"📈 <b>{esc(sym)} — WEEKLY STAGE-2 POSITIONAL PLAN</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                     f"{format_absorption_line(st2.get('absorption'), dlv)}{format_patterns_line(st2.get('pa'))}{format_fo_oi_line(fo_oi)}"
                     f"• <b>30W-MA:</b> ₹{st2['ma30_w']} (+{st2['dist_ma30_pct']}%) | <b>Base High:</b> ₹{st2['base_high']} | Green Vol: <b>{st2['vol_exp_w']}x</b>\n"
                     f"• <b>RS ({st2['bench_label']}):</b> 3M <b>{st2['rs_3m_pct']:+.1f}%</b> | 6M <b>{st2['rs_6m_pct']:+.1f}%</b>\n"
-                    f"• <b>Fundamentals:</b> Mcap {f'₹{st2[\"mcap_cr\"]:,.0f} Cr' if st2.get('mcap_cr') else 'N/A'} | Rev: {f'{st2[\"rev_growth_pct\"]:+.1f}%' if st2.get('rev_growth_pct') is not None else 'N/A'} | EPS: {f'{st2[\"eps_growth_pct\"]:+.1f}%' if st2.get('eps_growth_pct') is not None else 'N/A'}\n"
-                    f"{f'• <b>Latest BC Delivery:</b> {dlv[\"deliv_pct\"]}% ({dlv[\"deliv_qty_ratio\"]}x | ₹{dlv[\"deliv_val_cr\"]} Cr)\n' if dlv else ''}\n"
+                    f"• <b>Fundamentals:</b> Mcap {mcap_txt} | Rev: {rev_txt} | EPS: {eps_txt}\n"
+                    f"{dlv_line}\n"
                     f"🎯 <b>Trade Type:</b> <b>POSITIONAL (1–3 Months)</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                     f"• <b>Entry Zone:</b> {esc(ai.get('entry_zone'))}\n• <b>Weekly SL:</b> {esc(ai.get('stop_loss'))}\n• <b>Targets:</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
                     f"🧠 <b>AI Positional Notes:</b>\n{format_notes(ai.get('summary_tanglish'))}\n\n"
-                    f"<b>Risk Checks:</b>\n" + ("\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Stage-2 Weekly Positional Setup")
+                    f"<b>Risk Checks:</b>\n{warn_txt}"
                 )
                 send_chart_and_report(cf, short_cap, full_rep)
                 if "AVOID" not in action_txt:
@@ -2439,7 +2551,8 @@ def run_stage2_weekly_mode():
         s4_lines = [f"🔻 <b>F&amp;O WEEKLY STAGE-4 BREAKDOWN RADAR ({now.strftime('%d %b %Y')})</b>", f"<i>30W-MA Falling 🔻 | Heavy Red Vol 🔻 | Weak RS ({len(s4_hits)} F&amp;O Stocks):</i>\n"]
         for idx, h in enumerate(s4_hits[:6], 1):
             st4 = h["st4"]
-            s4_lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [F&amp;O] — ₹{st4['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>\n   📉 RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b> | Red Vol: <b>{st4['red_vol_ratio']}x</b> | 30W-MA: ₹{st4['ma30_w']}" + (f" | PCR {h['fo_oi']['pcr']}" if h.get("fo_oi") else ""))
+            pcr_s = f" | PCR {h['fo_oi']['pcr']}" if h.get("fo_oi") else ""
+            s4_lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [F&amp;O] — ₹{st4['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>\n   📉 RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b> | Red Vol: <b>{st4['red_vol_ratio']}x</b> | 30W-MA: ₹{st4['ma30_w']}{pcr_s}")
         s4_lines.append("\n👇 <i>Keela Top 2 F&amp;O Stage-4 SHORT charts &amp; plans varuthu...</i>")
         send_telegram_text("\n".join(s4_lines))
         time.sleep(1.5)
@@ -2457,17 +2570,25 @@ def run_stage2_weekly_mode():
             cf = f"/tmp/st4_{sym}.png"
             plot_weekly_chart(sym, df_cache[sym], st4, cf, subtitle_tag=f"RedVol: {st4['red_vol_ratio']}x", side="SHORT")
             warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
-            short_cap = f"🔻 <b>STAGE-4 F&amp;O SHORT #{s4_sent + 1}: {esc(sym)}</b> (F&amp;O)\n<b>ACTION: {esc(action_txt)}</b>\n<b>{esc(ai.get('pattern_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\nCMP: ₹{st4['cmp']} | 30W-MA: ₹{st4['ma30_w']} | RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b>"
+            warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Stage-4 Breakdown (F&O Short / PE)"
+            dlv_line = f"• <b>Latest BC Delivery:</b> {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x | ₹{dlv['deliv_val_cr']} Cr)\n" if dlv else ""
+
+            short_cap = (
+                f"🔻 <b>STAGE-4 F&amp;O SHORT #{s4_sent + 1}: {esc(sym)}</b> (F&amp;O)\n"
+                f"<b>ACTION: {esc(action_txt)}</b>\n"
+                f"<b>{esc(ai.get('pattern_type'))}</b> | Conviction: <b>{esc(ai.get('conviction'))}</b> | Win Prob: <b>{wp}%</b>\n"
+                f"CMP: ₹{st4['cmp']} | 30W-MA: ₹{st4['ma30_w']} | RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b>"
+            )
             full_rep = (
                 f"📉 <b>{esc(sym)} — WEEKLY STAGE-4 POSITIONAL SHORT PLAN</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                 f"{format_absorption_line(st4.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}"
                 f"• <b>30W-MA:</b> ₹{st4['ma30_w']} (Falling 🔻 | {st4['dist_ma30_pct']}%) | <b>Breakdown:</b> ₹{st4['base_low']} | Red Vol: <b>{st4['red_vol_ratio']}x</b>\n"
                 f"• <b>RS ({st4['bench_label']}):</b> 3M <b>{st4['rs_3m_pct']:+.1f}%</b> | 6M <b>{st4['rs_6m_pct']:+.1f}%</b>\n"
-                f"{f'• <b>Latest BC Delivery:</b> {dlv[\"deliv_pct\"]}% ({dlv[\"deliv_qty_ratio\"]}x | ₹{dlv[\"deliv_val_cr\"]} Cr)\n' if dlv else ''}\n"
+                f"{dlv_line}\n"
                 f"🎯 <b>Trade Type:</b> <b>F&amp;O POSITIONAL SHORT / PE</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                 f"• <b>Short Entry:</b> {esc(ai.get('entry_zone'))}\n• <b>Weekly SL (Above):</b> {esc(ai.get('stop_loss'))}\n• <b>Targets (Below):</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
                 f"🧠 <b>AI Bearish Positional Notes:</b>\n{format_notes(ai.get('summary_tanglish'))}\n\n"
-                f"<b>Risk Checks:</b>\n" + ("\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Stage-4 Breakdown (F&O Short / PE)")
+                f"<b>Risk Checks:</b>\n{warn_txt}"
             )
             send_chart_and_report(cf, short_cap, full_rep)
             en, sln, t1n = extract_price_near(ai.get("entry_zone"), st4["cmp"], st4["cmp"]), extract_price_near(ai.get("stop_loss"), st4["cmp"], st4["wk_short_sl"]), extract_price_near(ai.get("target_1"), st4["cmp"], st4["wk_short_t1"])
@@ -2509,7 +2630,12 @@ def run_weekly_review_mode():
         if df is None or df.empty:
             continue
         pick_dt = pd.Timestamp(p["date"])
-        after_df = df[df.index >= pick_dt] if p.get("source_type") in ("MONDAY_MASTER", "MONDAY_MASTER_SHORT") else (df[df.index > pick_dt] if len(df[df.index > pick_dt]) > 0 else df[df.index >= pick_dt])
+        if p.get("source_type") in ("MONDAY_MASTER", "MONDAY_MASTER_SHORT"):
+            after_df = df[df.index >= pick_dt]
+        else:
+            after_df = df[df.index > pick_dt]
+            if after_df.empty:
+                after_df = df[df.index >= pick_dt]
         if after_df.empty:
             continue
         entry, sl, t1, side = float(p["entry"]), float(p["sl"]), float(p["t1"]), p.get("side", "LONG")
@@ -2579,7 +2705,10 @@ def run_weekly_review_mode():
 
     if mon_sw:
         ss = calc(mon_sw)
-        lines.extend([f"🔻 <b>MONDAY F&amp;O SHORT LIST ({ss['total']} Calls):</b>", f"• ✅ <b>Target Hit: {ss['wins']}</b> | ❌ <b>SL Hit: {ss['losses']}</b> | ⏳ Open: <b>{ss['opens']}</b> | Win %: <b>{ss['win_rate']}%</b> (Avg: <b>{ss['avg_ret']:+.2f}%</b>)"])
+        lines.extend([
+            f"🔻 <b>MONDAY F&amp;O SHORT LIST ({ss['total']} Calls):</b>",
+            f"• ✅ <b>Target Hit: {ss['wins']}</b> | ❌ <b>SL Hit: {ss['losses']}</b> | ⏳ Open: <b>{ss['opens']}</b> | Win %: <b>{ss['win_rate']}%</b> (Avg: <b>{ss['avg_ret']:+.2f}%</b>)",
+        ])
         for p in mon_sw:
             ic = "✅ SUCCESS" if p["status"] == "WIN" else ("❌ FAIL" if p["status"] == "LOSS" else "⏳ OPEN")
             lines.append(f"  • <b>{esc(p['symbol'])}</b> [SHORT:{esc(p.get('note', 'F&O'))}] ({p['win_prob']}%): ₹{p['entry']} → ₹{p['last_cmp']} | <b>{ic} ({p['exit_pct']:+.1f}%)</b> <i>(Max {p['max_gain_pct']:+.1f}%)</i>")
@@ -2607,7 +2736,8 @@ def run_weekly_review_mode():
         lines.append("\n────────────\n<b>Other Engine Picks (This Week):</b>")
         for p in eng_w[:20]:
             ic = "✅ WIN" if p["status"] == "WIN" else ("❌ SL" if p["status"] == "LOSS" else "⏳ OPEN")
-            lines.append(f"• <b>{esc(p['symbol'])}</b> [{src_lbl.get(p.get('source_type'), 'SWING')}] ({p['win_prob']}%): ₹{p['entry']} → ₹{p['last_cmp']} | <b>{ic} ({p['exit_pct']:+.1f}%)</b> <i>(Max {p['max_gain_pct']:+.1f}%)</i>")
+            stag = src_lbl.get(p.get("source_type"), "SWING")
+            lines.append(f"• <b>{esc(p['symbol'])}</b> [{stag}] ({p['win_prob']}%): ₹{p['entry']} → ₹{p['last_cmp']} | <b>{ic} ({p['exit_pct']:+.1f}%)</b> <i>(Max {p['max_gain_pct']:+.1f}%)</i>")
     send_telegram_text("\n".join(lines))
 
 
