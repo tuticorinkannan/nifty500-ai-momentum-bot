@@ -4346,6 +4346,102 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 2650.0
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "COROMANDEL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 2000.0,
+      "sl": 1953.43,
+      "t1": 2163.07,
+      "win_prob": 85,
+      "note": "Buying Absorption / Base Accumulation / Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2000.0
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "GAIL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 200.5,
+      "sl": 194.49,
+      "t1": 213.78,
+      "win_prob": 90,
+      "note": "Buying Absorption & Base Accumulation Breakout",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 200.5
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "UBL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1295.0,
+      "sl": 1257.75,
+      "t1": 1381.93,
+      "win_prob": 90,
+      "note": "Buying Absorption / Base Accumulation / Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1295.0
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "PIDILITIND",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1590.0,
+      "sl": 1541.0,
+      "t1": 1701.9,
+      "win_prob": 85,
+      "note": "Buying Absorption / Base Accumulation / Pre-Breakout Buildup",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1590.0
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "SBICARD",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "POSITIONAL SHORT",
+      "entry": 552.0,
+      "sl": 580.3,
+      "t1": 514.64,
+      "win_prob": 76,
+      "note": "Selling Absorption Breakdown / Institutional Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 552.0
+    },
+    {
+      "date": "2026-12-10",
+      "symbol": "NMDC",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 66.5,
+      "sl": 68.66,
+      "t1": 63.2,
+      "win_prob": 84,
+      "note": "Selling Absorption Breakdown / Institutional Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 66.5
     }
   ],
   "recent_scans": {
@@ -4385,17 +4481,14 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-08",
+      "date": "2026-12-10",
       "symbols": [
-        "CHOLAFIN",
-        "INFY",
-        "MSUMI",
-        "JINDALSTEL",
-        "GVT&D",
-        "HEROMOTOCO",
-        "TITAN",
-        "HCLTECH",
-        "KPRMILL"
+        "COROMANDEL",
+        "GAIL",
+        "UBL",
+        "PIDILITIND",
+        "SAILIFE",
+        "DELHIVERY"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -4416,9 +4509,11 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-08",
+      "date": "2026-12-10",
       "symbols": [
-        "VEDL"
+        "JSWENERGY",
+        "SBICARD",
+        "NMDC"
       ]
     }
   },
