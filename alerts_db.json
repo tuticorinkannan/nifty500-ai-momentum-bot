@@ -5160,22 +5160,134 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1680.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "BBOX",
+      "source_type": "STAGE2_WEEKLY",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 1020.0,
+      "sl": 873.0,
+      "t1": 1541.87,
+      "win_prob": 72,
+      "note": "Stage-2 Base Breakout + Buying Absorption & BOS",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1020.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "ITCHOTELS",
+      "source_type": "STAGE2_WEEKLY",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 195.0,
+      "sl": 185.0,
+      "t1": 255.0,
+      "win_prob": 80,
+      "note": "Stage-2 Base Breakout + W-Pattern Neckline BO",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 195.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "EIHOTEL",
+      "source_type": "STAGE2_WEEKLY",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 355.0,
+      "sl": 337.0,
+      "t1": 445.0,
+      "win_prob": 81,
+      "note": "Stage-2 Base Breakout + W-Pattern Completion",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 355.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "APOLLOTYRE",
+      "source_type": "STAGE2_WEEKLY",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 450.0,
+      "sl": 405.44,
+      "t1": 562.82,
+      "win_prob": 79,
+      "note": "Stage-2 Base + Trendline BO & W-Pattern",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 450.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "BANKINDIA",
+      "source_type": "STAGE2_WEEKLY",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 176.0,
+      "sl": 164.5,
+      "t1": 218.0,
+      "win_prob": 72,
+      "note": "Stage-2 Base Breakout & W-Pattern Completion",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 176.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "ADANIGREEN",
+      "source_type": "STAGE4_WEEKLY",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 1150.0,
+      "sl": 1260.0,
+      "t1": 1000.0,
+      "win_prob": 77,
+      "note": "Stage-4 Breakdown",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1150.0
+    },
+    {
+      "date": "2026-12-12",
+      "symbol": "KAYNES",
+      "source_type": "STAGE4_WEEKLY",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 2675.0,
+      "sl": 3050.0,
+      "t1": 2400.0,
+      "win_prob": 75,
+      "note": "Stage-4 Breakdown & Distribution Pattern",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2675.0
     }
   ],
   "recent_scans": {
     "STAGE2_WEEKLY": {
-      "date": "2026-12-06",
+      "date": "2026-12-12",
       "symbols": [
         "BBOX",
-        "EIHOTEL",
         "ITCHOTELS",
-        "LICHSGFIN",
-        "GAIL",
-        "ANGELONE",
+        "EIHOTEL",
+        "APOLLOTYRE",
+        "BANKINDIA",
+        "ZENTEC",
         "AXISBANK",
-        "PNB",
-        "FLUOROCHEM",
-        "HAL"
+        "MAHABANK",
+        "TCS",
+        "COFORGE"
       ]
     },
     "LIVE_NEWS": {
@@ -5235,6 +5347,19 @@
         "JSWENERGY",
         "SBICARD",
         "NMDC"
+      ]
+    },
+    "STAGE4_WEEKLY": {
+      "date": "2026-12-12",
+      "symbols": [
+        "ADANIGREEN",
+        "KAYNES",
+        "GODFRYPHLP",
+        "UJJIVANSFB",
+        "MANAPPURAM",
+        "ADANIPOWER",
+        "SAIL",
+        "CONCOR"
       ]
     }
   },
