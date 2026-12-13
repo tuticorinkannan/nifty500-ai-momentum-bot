@@ -175,6 +175,160 @@ def fmt_oi_num(val):
     return f"{sign}{int(av)}"
 
 
+# ================== WYCKOFF SOS / JAC + BU / LPS / LPSY ENGINE ==================
+def detect_wyckoff_sos_lps(df):
+    """Detects Wyckoff BU/LPS (low-vol retest after SOS/JAC), fresh SOS/JAC, and Bearish SOW+LPSY."""
+    empty = {
+        "status": "NONE",
+        "label": "",
+        "creek_level": None,
+        "lps_level": None,
+        "sos_vol_ratio": 0.0,
+        "pb_vol_ratio": 0.0,
+    }
+    if df is None or len(df) < 35:
+        return empty
+
+    work = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+    n = len(work)
+    if n < 35:
+        return empty
+
+    prev_c = work["Close"].shift(1)
+    tr = pd.concat([
+        work["High"] - work["Low"],
+        (work["High"] - prev_c).abs(),
+        (work["Low"] - prev_c).abs(),
+    ], axis=1).max(axis=1)
+    atr_s = tr.rolling(14).mean()
+    vol20_s = work["Volume"].shift(1).rolling(20).mean()
+    prior_hi20 = work["High"].shift(1).rolling(20).max()
+    prior_lo20 = work["Low"].shift(1).rolling(20).min()
+
+    last = work.iloc[-1]
+    cmp = float(last["Close"])
+    last_o, last_h, last_l, last_v = float(last["Open"]), float(last["High"]), float(last["Low"]), float(last["Volume"])
+    last_c_pos = (cmp - last_l) / max(last_h - last_l, 1e-6)
+    last_green = cmp > last_o
+
+    # 1. Check for Wyckoff BU / LPS (SOS/JAC occurred 2 to 10 bars ago, now low-vol retest at Creek)
+    best_lps = None
+    for k in range(n - 3, max(21, n - 11), -1):
+        creek = float(prior_hi20.iloc[k]) if not pd.isna(prior_hi20.iloc[k]) else 0.0
+        avg_vk = float(vol20_s.iloc[k]) if not pd.isna(vol20_s.iloc[k]) else 0.0
+        atr_k = float(atr_s.iloc[k]) if not pd.isna(atr_s.iloc[k]) else cmp * 0.025
+        if creek <= 0 or avg_vk <= 0 or atr_k <= 0:
+            continue
+
+        bk = work.iloc[k]
+        ok, hk, lk, ck, vk = float(bk["Open"]), float(bk["High"]), float(bk["Low"]), float(bk["Close"]), float(bk["Volume"])
+        rng_k = max(hk - lk, 1e-6)
+        c_pos_k = (ck - lk) / rng_k
+        vr_k = vk / avg_vk
+
+        # Valid SOS / JAC breakout bar
+        if ck > creek and ck > ok and rng_k >= 1.0 * atr_k and vr_k >= 1.35 and c_pos_k >= 0.55:
+            pb = work.iloc[k + 1:]
+            pb_low = float(pb["Low"].min())
+            pb_avg_v = float(pb["Volume"].mean())
+            pb_avg_rng = float((pb["High"] - pb["Low"]).mean())
+
+            retested_creek = (creek * 0.965 <= pb_low <= creek * 1.04)
+            holding_support = (cmp >= creek * 0.975) and (cmp <= hk * 1.05)
+            dry_vol = (pb_avg_v <= vk * 0.78) and (last_v <= vk * 0.92)
+            calm_spread = pb_avg_rng <= rng_k * 0.95
+
+            if retested_creek and holding_support and dry_vol and calm_spread:
+                pb_vr = round(pb_avg_v / avg_vk, 2)
+                sos_vr = round(vr_k, 2)
+                if last_green or last_c_pos >= 0.55:
+                    best_lps = {
+                        "status": "WYCKOFF_BU_LPS_CONFIRMED",
+                        "label": f"🎯 Wyckoff BU / LPS Sniper Retest (Creek ₹{creek:.1f} | LPS ₹{pb_low:.1f} | Dry Vol {pb_vr}x)",
+                        "creek_level": round(creek, 2),
+                        "lps_level": round(pb_low, 2),
+                        "sos_vol_ratio": sos_vr,
+                        "pb_vol_ratio": pb_vr,
+                    }
+                    break
+                elif best_lps is None:
+                    best_lps = {
+                        "status": "WYCKOFF_BU_LPS_WATCH",
+                        "label": f"👀 Wyckoff BU Pullback to Creek ₹{creek:.1f} (Dry Vol {pb_vr}x — Watch Bounce)",
+                        "creek_level": round(creek, 2),
+                        "lps_level": round(pb_low, 2),
+                        "sos_vol_ratio": sos_vr,
+                        "pb_vol_ratio": pb_vr,
+                    }
+
+    if best_lps:
+        return best_lps
+
+    # 2. Check for Bearish Wyckoff SOW + LPSY (Breakdown below Ice 2-10 bars ago + weak-vol bounce)
+    for k in range(n - 3, max(21, n - 11), -1):
+        ice = float(prior_lo20.iloc[k]) if not pd.isna(prior_lo20.iloc[k]) else 0.0
+        avg_vk = float(vol20_s.iloc[k]) if not pd.isna(vol20_s.iloc[k]) else 0.0
+        atr_k = float(atr_s.iloc[k]) if not pd.isna(atr_s.iloc[k]) else cmp * 0.025
+        if ice <= 0 or avg_vk <= 0 or atr_k <= 0:
+            continue
+
+        bk = work.iloc[k]
+        ok, hk, lk, ck, vk = float(bk["Open"]), float(bk["High"]), float(bk["Low"]), float(bk["Close"]), float(bk["Volume"])
+        rng_k = max(hk - lk, 1e-6)
+        c_pos_k = (ck - lk) / rng_k
+        vr_k = vk / avg_vk
+
+        if ck < ice and ck < ok and rng_k >= 1.0 * atr_k and vr_k >= 1.35 and c_pos_k <= 0.45:
+            bn = work.iloc[k + 1:]
+            bn_high = float(bn["High"].max())
+            bn_avg_v = float(bn["Volume"].mean())
+            retested_ice = (ice * 0.96 <= bn_high <= ice * 1.035)
+            staying_weak = (cmp <= ice * 1.02) and (cmp >= lk * 0.95)
+            weak_vol = (bn_avg_v <= vk * 0.78)
+
+            if retested_ice and staying_weak and weak_vol:
+                return {
+                    "status": "WYCKOFF_LPSY",
+                    "label": f"🔻 Wyckoff SOW + LPSY Retest (Ice ₹{ice:.1f} | LPSY ₹{bn_high:.1f} | Weak Vol)",
+                    "creek_level": round(ice, 2),
+                    "lps_level": round(bn_high, 2),
+                    "sos_vol_ratio": round(vr_k, 2),
+                    "pb_vol_ratio": round(bn_avg_v / avg_vk, 2),
+                }
+
+    # 3. Check last 2 bars for Fresh Wyckoff SOS / JAC (Jump Across the Creek)
+    for k in (n - 1, n - 2):
+        creek = float(prior_hi20.iloc[k]) if not pd.isna(prior_hi20.iloc[k]) else 0.0
+        avg_vk = float(vol20_s.iloc[k]) if not pd.isna(vol20_s.iloc[k]) else 0.0
+        atr_k = float(atr_s.iloc[k]) if not pd.isna(atr_s.iloc[k]) else cmp * 0.025
+        if creek <= 0 or avg_vk <= 0 or atr_k <= 0:
+            continue
+
+        bk = work.iloc[k]
+        ok, hk, lk, ck, vk = float(bk["Open"]), float(bk["High"]), float(bk["Low"]), float(bk["Close"]), float(bk["Volume"])
+        rng_k = max(hk - lk, 1e-6)
+        c_pos_k = (ck - lk) / rng_k
+        vr_k = vk / avg_vk
+
+        if ck > creek and ck > ok and rng_k >= 1.2 * atr_k and vr_k >= 1.5 and c_pos_k >= 0.65 and cmp >= creek:
+            return {
+                "status": "WYCKOFF_SOS_JAC",
+                "label": f"🚀 Wyckoff SOS / JAC Breakout (Creek ₹{creek:.1f} | Vol {vr_k:.1f}x)",
+                "creek_level": round(creek, 2),
+                "lps_level": round(creek, 2),
+                "sos_vol_ratio": round(vr_k, 2),
+                "pb_vol_ratio": 0.0,
+            }
+
+    return empty
+
+
+def format_wyckoff_line(wyck):
+    if not wyck or wyck.get("status") == "NONE" or not wyck.get("label"):
+        return ""
+    return f"🏛️ <b>Wyckoff Phase:</b> {esc(wyck['label'])}\n"
+
+
 # ================== EFFORT vs RESULT ABSORPTION ENGINE ==================
 def detect_absorption_effort_result(df, sup_lvl, res_lvl, ema20=None, ema50=None):
     empty = {"status": "NONE", "label": "", "vol_ratio": 0.0, "trigger_price": None, "candle_high": None, "candle_low": None}
@@ -317,6 +471,16 @@ def compute_base_win_prob(tech, deliv=None, score=7.0, is_super_pick=False, stag
         elif ab_st == "SELL_ABSORPTION_WARNING":
             prob -= 4.0
 
+        wk_st = tech.get("wyckoff", {}).get("status", "NONE")
+        if wk_st == "WYCKOFF_BU_LPS_CONFIRMED":
+            prob += 6.0
+        elif wk_st == "WYCKOFF_SOS_JAC":
+            prob += 4.0
+        elif wk_st == "WYCKOFF_BU_LPS_WATCH":
+            prob += 3.0
+        elif wk_st == "WYCKOFF_LPSY":
+            prob -= 6.0
+
     if deliv:
         if deliv.get("deliv_qty_ratio", 0) >= 1.5:
             prob += 6.0
@@ -342,6 +506,11 @@ def compute_base_win_prob(tech, deliv=None, score=7.0, is_super_pick=False, stag
             prob += 4.0
         elif w_ab in ("SELL_ABSORPTION_BOS", "SELL_ABSORPTION_WARNING"):
             prob -= 4.0
+        w_wy = stage2.get("wyckoff", {}).get("status", "NONE")
+        if w_wy == "WYCKOFF_BU_LPS_CONFIRMED":
+            prob += 5.0
+        elif w_wy == "WYCKOFF_SOS_JAC":
+            prob += 3.0
 
     if is_super_pick:
         prob += 4.0
@@ -349,7 +518,7 @@ def compute_base_win_prob(tech, deliv=None, score=7.0, is_super_pick=False, stag
         prob += (float(score) - 6.5) * 2.8
     except Exception:
         pass
-    return int(max(38, min(90, round(prob))))
+    return int(max(38, min(92, round(prob))))
 
 
 def compute_short_win_prob(tech, deliv=None, score=7.0, is_super_short=False, stage4=None, fo_oi=None):
@@ -386,6 +555,12 @@ def compute_short_win_prob(tech, deliv=None, score=7.0, is_super_short=False, st
         elif ab_st == "BUY_ABSORPTION_BUILDING":
             prob -= 4.0
 
+        wk_st = tech.get("wyckoff", {}).get("status", "NONE")
+        if wk_st == "WYCKOFF_LPSY":
+            prob += 6.0
+        elif wk_st in ("WYCKOFF_BU_LPS_CONFIRMED", "WYCKOFF_SOS_JAC"):
+            prob -= 6.0
+
     if deliv:
         if deliv.get("deliv_qty_ratio", 0) >= 1.5:
             prob += 5.0
@@ -407,6 +582,8 @@ def compute_short_win_prob(tech, deliv=None, score=7.0, is_super_short=False, st
             prob += 4.0
         elif w_ab in ("BUY_ABSORPTION_BOS", "BUY_ABSORPTION_BUILDING"):
             prob -= 4.0
+        if stage4.get("wyckoff", {}).get("status") == "WYCKOFF_LPSY":
+            prob += 5.0
 
     if fo_oi:
         if fo_oi.get("pcr", 1.0) <= 0.80:
@@ -438,6 +615,8 @@ def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode
     extra_warns = []
     ab_src = stage2 if (is_weekly_mode and stage2) else tech
     ab_st = (ab_src or {}).get("absorption", {}).get("status", "NONE")
+    wk_st = (ab_src or {}).get("wyckoff", {}).get("status", "NONE")
+
     if ab_st == "SELL_ABSORPTION_BOS":
         extra_warns.append("Selling Absorption Breakdown detected at resistance (Overhead supply trap)")
     elif ab_st == "SELL_ABSORPTION_WARNING":
@@ -450,8 +629,10 @@ def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode
             return "⛔ AVOID (Loss-Making Fundamentals)", min(win_prob, 55), ["Negative ROE / loss-making bottomline"] + extra_warns
         if stage2.get("dist_ma30_pct", 0) > 22.0:
             return "⏳ WAIT FOR PULLBACK", min(win_prob, 72), [f"Stretched +{stage2['dist_ma30_pct']}% above 30W-MA"] + extra_warns
+        if wk_st == "WYCKOFF_BU_LPS_CONFIRMED":
+            return "🟢 SNIPER BUY (Wyckoff BU / LPS Retest)", win_prob, extra_warns
         pa = stage2.get("pa", {})
-        if not stage2.get("base_breakout") and not pa.get("trendline_bo") and not pa.get("asc_triangle"):
+        if not stage2.get("base_breakout") and not pa.get("trendline_bo") and not pa.get("asc_triangle") and wk_st not in ("WYCKOFF_SOS_JAC", "WYCKOFF_BU_LPS_WATCH"):
             if stage2["cmp"] < stage2["base_high"] * 0.97:
                 return f"⏳ WAIT FOR BREAKOUT (>₹{stage2['base_high']})", min(win_prob, 74), [f"Still below base breakout pivot ₹{stage2['base_high']}"] + extra_warns
         return "🟢 BUY ON SETUP", win_prob, extra_warns
@@ -467,6 +648,8 @@ def determine_action_verdict(tech=None, stage2=None, win_prob=70, is_weekly_mode
             return "⏳ WAIT FOR VWAP / 15m RETEST", min(win_prob, 70), [f"Gap-up +{tech['gap_up_pct']}% — avoid 9:15 chase"] + extra_warns
         if tech["cmp"] < tech["ema50"]:
             return "⏳ WAIT / CAUTIOUS (Below 50 EMA)", min(win_prob, 65), ["Trading below 50 EMA medium-term trend"] + extra_warns
+        if wk_st == "WYCKOFF_BU_LPS_CONFIRMED":
+            return "🟢 SNIPER BUY (Wyckoff BU / LPS Retest)", win_prob, extra_warns
     return "🟢 BUY ON SETUP", win_prob, extra_warns
 
 
@@ -474,6 +657,8 @@ def determine_short_action_verdict(tech=None, stage4=None, win_prob=70, is_fno=T
     extra_warns = []
     ab_src = stage4 if (is_weekly_mode and stage4) else tech
     ab_st = (ab_src or {}).get("absorption", {}).get("status", "NONE")
+    wk_st = (ab_src or {}).get("wyckoff", {}).get("status", "NONE")
+
     if ab_st in ("BUY_ABSORPTION_BOS", "BUY_ABSORPTION_BUILDING"):
         extra_warns.append("Buying Absorption detected near support — watch for short-covering bounce")
 
@@ -482,6 +667,8 @@ def determine_short_action_verdict(tech=None, stage4=None, win_prob=70, is_fno=T
             return "⏳ WAIT FOR BOUNCE TO SHORT (Oversold)", min(win_prob, 70), [f"Already stretched {stage4['dist_ma30_pct']}% below 30W-MA"] + extra_warns
         if not is_fno:
             return "⚠️ EXIT HOLDING / AVOID LONG (Non-F&O)", min(win_prob, 72), ["Non-F&O cash stock — avoid overnight short"] + extra_warns
+        if wk_st == "WYCKOFF_LPSY":
+            return "🔴 SNIPER SHORT (Wyckoff LPSY Retest)", win_prob, extra_warns
         return "🔴 SELL / SHORT (F&O / PE)", win_prob, extra_warns
 
     if tech:
@@ -495,6 +682,8 @@ def determine_short_action_verdict(tech=None, stage4=None, win_prob=70, is_fno=T
             return "🔴 INTRADAY SHORT / EXIT HOLDING (Non-F&O)", min(win_prob, 76), ["Cash stock: square-off intraday only (no overnight short)"] + extra_warns
         if tech["cmp"] > tech["ema50"] * 1.03:
             return "⚠️ CAUTIOUS SHORT (Still Above 50 EMA)", min(win_prob, 65), ["Trading above 50 EMA — confirm breakdown before shorting"] + extra_warns
+        if wk_st == "WYCKOFF_LPSY":
+            return "🔴 SNIPER SHORT (Wyckoff LPSY Retest)", win_prob, extra_warns
     return ("🔴 SELL / SHORT (F&O / PE)" if is_fno else "🔴 INTRADAY SHORT / EXIT (Non-F&O)"), win_prob, extra_warns
 
 
@@ -984,6 +1173,7 @@ def evaluate_weekly_stage2_df(df_w, bench):
     green_vol_exp = round(max(green_vols) / avg_vol_20w, 2) if (green_vols and avg_vol_20w > 0) else 0.0
     pa = detect_price_action_patterns(df_w, plot_window=75, pivot_order=3)
     absorption = detect_absorption_effort_result(df_w, base_low, base_high, ema20=ma10, ema50=ma30)
+    wyckoff = detect_wyckoff_sos_lps(df_w)
 
     c_13w = float(df_w["Close"].iloc[-14]) if len(df_w) >= 14 else cmp
     c_26w = float(df_w["Close"].iloc[-27]) if len(df_w) >= 27 else c_13w
@@ -991,11 +1181,19 @@ def evaluate_weekly_stage2_df(df_w, bench):
     rs_6m = round((((cmp - c_26w) / c_26w) * 100.0 if c_26w > 0 else 0.0) - bench["ret_26w"], 2)
 
     wk_sl = round(max(ma30 * 0.97, float(df_w["Low"].iloc[-6:].min()) * 0.985), 2)
+    if wyckoff.get("status") in ("WYCKOFF_BU_LPS_CONFIRMED", "WYCKOFF_BU_LPS_WATCH") and wyckoff.get("lps_level"):
+        lps_sl = round(wyckoff["lps_level"] * 0.975, 2)
+        if cmp * 0.85 <= lps_sl < cmp * 0.97:
+            wk_sl = max(wk_sl, lps_sl)
     if wk_sl >= cmp * 0.97:
         wk_sl = round(cmp * 0.92, 2)
     risk = max(cmp - wk_sl, cmp * 0.06)
 
     wk_short_sl = round(min(ma30 * 1.03, float(df_w["High"].iloc[-6:].max()) * 1.015), 2)
+    if wyckoff.get("status") == "WYCKOFF_LPSY" and wyckoff.get("lps_level"):
+        lpsy_sl = round(wyckoff["lps_level"] * 1.025, 2)
+        if cmp * 1.03 < lpsy_sl <= cmp * 1.15:
+            wk_short_sl = min(wk_short_sl, lpsy_sl)
     if wk_short_sl <= cmp * 1.03:
         wk_short_sl = round(cmp * 1.08, 2)
     s_risk = max(wk_short_sl - cmp, cmp * 0.06)
@@ -1006,7 +1204,7 @@ def evaluate_weekly_stage2_df(df_w, bench):
         "below_30w_ma": below_30w, "falling_30w_ma": falling_30w, "stage4_confirmed": below_30w and falling_30w,
         "dist_ma30_pct": round(dist_ma30, 1), "base_high": round(base_high, 2), "base_low": round(base_low, 2),
         "base_breakout": cmp >= base_high * 0.985, "base_breakdown": cmp <= base_low * 1.015,
-        "w_pattern": pa["w_pattern"], "pa": pa, "absorption": absorption,
+        "w_pattern": pa["w_pattern"], "pa": pa, "absorption": absorption, "wyckoff": wyckoff,
         "last_candle_green": cmp > lo, "red_vol_trap": red_vol_trap, "red_vol_ratio": round(max_red_ratio, 2),
         "vol_exp_w": green_vol_exp, "avg_wk_turnover_cr": round((avg_vol_20w * cmp) / 1e7, 1),
         "bench_label": bench["label"], "rs_3m_pct": rs_3m, "rs_6m_pct": rs_6m,
@@ -1418,8 +1616,9 @@ def fetch_all_announcements(universe, from_date_str, to_date_str, max_pages=3):
                     if fid not in seen_local:
                         seen_local.add(fid)
                         filings.append({"id": fid, "source": src, "meta": meta, "headline": desc or title, "category": "", "time": pub, "pdf_url": link})
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"{src} RSS warning: {e}")
+    print(f"Feed stats: NSE={stats['nse_rss']} | BSE={stats['bse_rss']} | Matched={len(filings)}")
     return filings, stats
 
 
@@ -1476,6 +1675,7 @@ def analyze_technicals_and_plot(symbol, chart_path=None, subtitle_tag="", side="
 
     pa = detect_price_action_patterns(df_d, plot_window=65, pivot_order=4)
     absorption = detect_absorption_effort_result(df_d, sup_20, res_20, ema20=ema20, ema50=ema50)
+    wyckoff = detect_wyckoff_sos_lps(df_d)
 
     mcap_cr = None
     try:
@@ -1514,10 +1714,18 @@ def analyze_technicals_and_plot(symbol, chart_path=None, subtitle_tag="", side="
         structure = "Sideways Consolidation"
 
     base_sl = round(max(sup_20 * 0.99, cmp - 1.5 * atr14), 2)
+    if wyckoff.get("status") in ("WYCKOFF_BU_LPS_CONFIRMED", "WYCKOFF_BU_LPS_WATCH") and wyckoff.get("lps_level"):
+        lps_sl = round(wyckoff["lps_level"] * 0.985, 2)
+        if cmp * 0.90 <= lps_sl < cmp * 0.985:
+            base_sl = max(base_sl, lps_sl)
     risk = max(cmp - base_sl, atr14)
     base_t1, base_t2 = round(cmp + 1.8 * risk, 2), round(max(res_60, cmp + 3.0 * risk), 2)
 
     short_sl = round(min(res_20 * 1.01, cmp + 1.5 * atr14), 2)
+    if wyckoff.get("status") == "WYCKOFF_LPSY" and wyckoff.get("lps_level"):
+        lpsy_sl = round(wyckoff["lps_level"] * 1.015, 2)
+        if cmp * 1.015 < lpsy_sl <= cmp * 1.10:
+            short_sl = min(short_sl, lpsy_sl)
     if short_sl <= cmp * 1.01:
         short_sl = round(cmp + 1.5 * atr14, 2)
     s_risk = max(short_sl - cmp, atr14)
@@ -1553,7 +1761,7 @@ def analyze_technicals_and_plot(symbol, chart_path=None, subtitle_tag="", side="
         "res_60": round(res_60, 2), "sup_60": round(sup_60, 2), "runup_5d_pct": round(runup_5d, 2),
         "gap_up_pct": round(gap_up, 2), "vol_ratio": round(vol_ratio, 2), "last_candle_green": last_green,
         "red_vol_trap": red_vol_trap, "avg_turnover_cr": round((avg_vol * cmp) / 1e7, 2), "structure": structure,
-        "pa": pa, "absorption": absorption, "base_sl": base_sl, "base_t1": base_t1, "base_t2": base_t2,
+        "pa": pa, "absorption": absorption, "wyckoff": wyckoff, "base_sl": base_sl, "base_t1": base_t1, "base_t2": base_t2,
         "short_sl": short_sl, "short_t1": short_t1, "short_t2": short_t2,
     }
 
@@ -1580,6 +1788,8 @@ def call_gemini(prompt, expect_json=True):
             LAST_GEMINI_ERROR = f"{m} HTTP {r.status_code}: {r.text[:120]}"
         except Exception as e:
             LAST_GEMINI_ERROR = f"{m} err: {str(e)[:100]}"
+    if LAST_GEMINI_ERROR:
+        print(f"Gemini error: {LAST_GEMINI_ERROR}")
     return None
 
 
@@ -1598,11 +1808,11 @@ def analyze_filing_with_ai(meta, headline, pdf_text, tech, deliv, base_prob, sta
     oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
     pdf_part = pdf_text[:8500] if pdf_text else "Headline only."
     prompt = f"""
-You are a senior Indian Equity Momentum, Volume Spread Absorption (Effort vs Result), Options OI & Price Action Analyst ({ctx}).
+You are a senior Indian Equity Momentum, Wyckoff (SOS/JAC & BU/LPS), Volume Absorption, Options OI & Price Action Analyst ({ctx}).
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']} | Nifty500: {meta['is_n500']}
 HEADLINE: {headline}
-DAILY TECHNICALS & ABSORPTION: {json.dumps(slim_for_ai(tech))}
-WEEKLY STAGE-2/4 & ABSORPTION: {st2_json}
+DAILY TECHNICALS, ABSORPTION & WYCKOFF: {json.dumps(slim_for_ai(tech))}
+WEEKLY STAGE-2/4 & WYCKOFF: {st2_json}
 BC DELIVERY: {dlv_json}
 F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
@@ -1611,12 +1821,12 @@ PDF EXCERPT: {pdf_part}
 RULES:
 1. REJECT ("pass_alert": false) routine compliance, tiny subsidiary incorporation, or non-binding MoU.
 2. PASS ("pass_alert": true) genuine POSITIVE catalysts (Firm Order, USFDA, Production, Capex/M&A, Strong Results, Promoter Buy, Upgrade) OR genuine NEGATIVE catalysts (Major Penalty/Raid, OAI Warning, Cancellation, Resignation, Downgrade, Loss Shock).
-3. If POSITIVE: Buy plan (SL below entry, Targets above). If NEGATIVE: Short/Sell plan (SL above entry near short_sl/CE wall, Targets below near short_t1/PE support; trade_type = "SHORT / PE" for F&O or "INTRADAY SHORT" for Non-F&O).
-4. Factor Buying/Selling Absorption (Effort vs Result + BOS trigger) & F&O OI into Entry/SL/Notes.
+3. If POSITIVE: Buy plan (SL below entry; if Wyckoff BU/LPS detected, place tight SL below LPS/Creek). If NEGATIVE: Short/Sell plan (SL above entry near short_sl/CE wall/LPSY, Targets below near short_t1/PE support; trade_type = "SHORT / PE" for F&O or "INTRADAY SHORT" for Non-F&O).
+4. Factor Buying/Selling Absorption, Wyckoff SOS/JAC/BU/LPS & F&O OI into Notes.
 5. Never write the word "Bhavcopy" — always use "BC" or "Delivery". Warnings: ONLY real red flags (or []).
 
 Return ONLY valid JSON:
-{{"pass_alert":true,"sentiment":"STRONG POSITIVE|POSITIVE|NEGATIVE|STRONG NEGATIVE|NEUTRAL","score":8,"win_probability":75,"category":"Order Win / Results / Regulatory","firm_order_or_mou":"Firm Order / Negative Event / N/A","order_impact":"Impact summary","trade_type":"INTRADAY|SWING|POSITIONAL|SHORT / PE|INTRADAY SHORT|AVOID","entry_zone":"Rs range & trigger","stop_loss":"Rs level & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.4","warnings":[],"summary_tanglish":["Bullet 1 on catalyst","Bullet 2 on Price Action / Effort-vs-Result Absorption / F&O OI & BC","Bullet 3 on execution"]}}
+{{"pass_alert":true,"sentiment":"STRONG POSITIVE|POSITIVE|NEGATIVE|STRONG NEGATIVE|NEUTRAL","score":8,"win_probability":75,"category":"Order Win / Results / Regulatory","firm_order_or_mou":"Firm Order / Negative Event / N/A","order_impact":"Impact summary","trade_type":"INTRADAY|SWING|POSITIONAL|SHORT / PE|INTRADAY SHORT|AVOID","entry_zone":"Rs range & trigger","stop_loss":"Rs level & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.4","warnings":[],"summary_tanglish":["Bullet 1 on catalyst","Bullet 2 on Wyckoff SOS/LPS, Absorption, F&O OI & BC","Bullet 3 on exact execution"]}}
 """
     return call_gemini(prompt, expect_json=True)
 
@@ -1625,17 +1835,17 @@ def analyze_accumulation_with_ai(cand, tech, base_prob, stage2=None, fo_oi=None)
     st2_json = json.dumps(slim_for_ai(stage2)) if stage2 else "N/A"
     oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
     prompt = f"""
-You are a senior Institutional Order-Flow, Buying Absorption (Effort vs Result) & Options OI Strategist (NSE Nifty 500 & F&O).
+You are a senior Institutional Order-Flow, Wyckoff (SOS/JAC & BU/LPS), Buying Absorption & Options OI Strategist (NSE Nifty 500 & F&O).
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: {cand['meta']['is_fno']}
 BC DELIVERY ({cand['bhav_date']}): Deliv {cand['deliv_pct']}% (5D avg {cand['avg_5d_deliv_pct']}%), Qty {cand['deliv_qty_ratio']}x, Val Rs.{cand['deliv_val_cr']}Cr, 1D {cand['chg_1d_pct']:+.2f}%, Streak {cand['buildup_3d_streak']}/3d.
-DAILY TECHNICALS & ABSORPTION: {json.dumps(slim_for_ai(tech))}
-WEEKLY STAGE-2 & ABSORPTION: {st2_json}
+DAILY TECHNICALS, ABSORPTION & WYCKOFF: {json.dumps(slim_for_ai(tech))}
+WEEKLY STAGE-2 & WYCKOFF: {st2_json}
 F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
 
-Confirm genuine SILENT ACCUMULATION / BUYING ABSORPTION (factor BOS trigger, F&O OI, Stage-2). If Selling Absorption trap or poor R:R -> pass_alert: false. Never write "Bhavcopy" — use "BC".
+Confirm genuine SILENT ACCUMULATION / BUYING ABSORPTION / WYCKOFF BU-LPS (if BU/LPS detected, highlight tight SL below Creek/LPS). Reject Selling Absorption traps or poor R:R. Never write "Bhavcopy" — use "BC".
 Return ONLY valid JSON:
-{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":75,"accumulation_type":"Buying Absorption / Base Accumulation / Pre-Breakout Buildup","trade_type":"SWING|POSITIONAL|AVOID","entry_zone":"Rs range & trigger","stop_loss":"Rs level & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.5","warnings":[],"summary_tanglish":["Bullet 1 on BC delivery & Buying Absorption","Bullet 2 on Price Action / Stage-2 / F&O OI","Bullet 3 on Entry/SL discipline"]}}
+{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":75,"accumulation_type":"Wyckoff BU/LPS Retest / Buying Absorption / Base Accumulation","trade_type":"SWING|POSITIONAL|AVOID","entry_zone":"Rs range & trigger","stop_loss":"Rs level & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.5","warnings":[],"summary_tanglish":["Bullet 1 on BC delivery & Absorption","Bullet 2 on Wyckoff Phase / Price Action / F&O OI","Bullet 3 on Entry/SL discipline"]}}
 """
     return call_gemini(prompt, expect_json=True)
 
@@ -1644,17 +1854,17 @@ def analyze_distribution_with_ai(cand, tech, base_prob, stage4=None, fo_oi=None)
     st4_json = json.dumps(slim_for_ai(stage4)) if stage4 else "N/A"
     oi_json = json.dumps(fo_oi) if fo_oi else "N/A"
     prompt = f"""
-You are a senior Institutional Short-Selling, Selling Absorption (Effort vs Result) & F&O OI Strategist.
+You are a senior Institutional Short-Selling, Wyckoff SOW/LPSY, Selling Absorption & F&O OI Strategist.
 STOCK: {cand['symbol']} ({cand['meta']['name']}) | F&O: True
 BC DISTRIBUTION ({cand['bhav_date']}): Deliv {cand['deliv_pct']}% (5D avg {cand['avg_5d_deliv_pct']}%), Qty {cand['deliv_qty_ratio']}x, Val Rs.{cand['deliv_val_cr']}Cr, 1D {cand['chg_1d_pct']:+.2f}%, Weak ClosePos {cand['close_pos_pct']}%.
-DAILY TECHNICALS & ABSORPTION (short_sl ABOVE entry, short_t1/t2 BELOW): {json.dumps(slim_for_ai(tech))}
-WEEKLY TREND & ABSORPTION: {st4_json}
+DAILY TECHNICALS, ABSORPTION & WYCKOFF (short_sl ABOVE entry, short_t1/t2 BELOW): {json.dumps(slim_for_ai(tech))}
+WEEKLY TREND & WYCKOFF: {st4_json}
 F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE SHORT PROB: {base_prob}%
 
-Confirm genuine INSTITUTIONAL DISTRIBUTION / SELLING ABSORPTION short setup. SL MUST be ABOVE entry, Targets BELOW entry. Reject if strong Buying Absorption at support. Never write "Bhavcopy" — use "BC".
+Confirm genuine INSTITUTIONAL DISTRIBUTION / SELLING ABSORPTION / WYCKOFF LPSY short setup. SL MUST be ABOVE entry, Targets BELOW entry. Reject if strong Buying Absorption or BU/LPS at support. Never write "Bhavcopy" — use "BC".
 Return ONLY valid JSON:
-{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":74,"distribution_type":"Selling Absorption Breakdown / Institutional Supply Dump","trade_type":"SWING SHORT / PE|POSITIONAL SHORT|AVOID","entry_zone":"Rs short entry & trigger","stop_loss":"Rs SL ABOVE entry & reason","target_1":"Rs BELOW entry","target_2":"Rs BELOW entry","risk_reward":"1:2.2","warnings":[],"summary_tanglish":["Bullet 1 on BC selling & Selling Absorption","Bullet 2 on Breakdown + F&O CE/PE OI & PCR","Bullet 3 on F&O Short / PE execution & SL"]}}
+{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":74,"distribution_type":"Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump","trade_type":"SWING SHORT / PE|POSITIONAL SHORT|AVOID","entry_zone":"Rs short entry & trigger","stop_loss":"Rs SL ABOVE entry & reason","target_1":"Rs BELOW entry","target_2":"Rs BELOW entry","risk_reward":"1:2.2","warnings":[],"summary_tanglish":["Bullet 1 on BC selling & Selling Absorption","Bullet 2 on Breakdown / Wyckoff LPSY + F&O CE/PE OI","Bullet 3 on F&O Short / PE execution & SL"]}}
 """
     return call_gemini(prompt, expect_json=True)
 
@@ -1663,16 +1873,16 @@ def analyze_stage2_with_ai(meta, st2, deliv, base_prob, fo_oi=None):
     dlv_json = json.dumps(deliv) if deliv else "N/A"
     oi_json = json.dumps(fo_oi) if fo_oi else "Non-F&O / N/A"
     prompt = f"""
-You are a master Stan Weinstein Stage-2, Effort-vs-Result Absorption & Price Action Positional Strategist.
+You are a master Stan Weinstein Stage-2, Wyckoff (SOS/JAC & BU/LPS), Absorption & Price Action Positional Strategist.
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: {meta['is_fno']}
-WEEKLY STAGE-2, PATTERNS & ABSORPTION: {json.dumps(slim_for_ai(st2))}
+WEEKLY STAGE-2, PATTERNS, ABSORPTION & WYCKOFF: {json.dumps(slim_for_ai(st2))}
 BC DELIVERY: {dlv_json}
 F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE WIN PROB: {base_prob}%
 
-Verify Stage-2 positional setup. Factor Buying/Selling Absorption, Green Volume, RS, Fundamentals & F&O OI. Never write "Bhavcopy" — use "BC".
+Verify Stage-2 positional setup. Factor Wyckoff SOS/JAC & BU/LPS retest, Absorption, Green Volume, RS, Fundamentals & F&O OI. Never write "Bhavcopy" — use "BC".
 Return ONLY valid JSON:
-{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":78,"pattern_type":"Stage-2 Base + Trendline BO / Buying Absorption","entry_zone":"Rs range & trigger","stop_loss":"Rs weekly closing SL & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.8","warnings":[],"summary_tanglish":["Bullet 1 on 30W-MA, Price Action & Absorption","Bullet 2 on Green Vol, RS, F&O OI & Growth","Bullet 3 on Positional holding & Weekly SL"]}}
+{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":78,"pattern_type":"Stage-2 + Wyckoff BU/LPS / Trendline BO","entry_zone":"Rs range & trigger","stop_loss":"Rs weekly closing SL & reason","target_1":"Rs level","target_2":"Rs level","risk_reward":"1:2.8","warnings":[],"summary_tanglish":["Bullet 1 on 30W-MA, Wyckoff SOS/LPS & Price Action","Bullet 2 on Green Vol, RS, F&O OI & Growth","Bullet 3 on Positional holding & Weekly SL"]}}
 """
     return call_gemini(prompt, expect_json=True)
 
@@ -1681,16 +1891,16 @@ def analyze_stage4_with_ai(meta, st4, deliv, base_prob, fo_oi=None):
     dlv_json = json.dumps(deliv) if deliv else "N/A"
     oi_json = json.dumps(fo_oi) if fo_oi else "N/A"
     prompt = f"""
-You are a master Stan Weinstein Stage-4 Breakdown, Selling Absorption & F&O Positional Short Strategist.
+You are a master Stan Weinstein Stage-4 Breakdown, Wyckoff SOW/LPSY, Selling Absorption & F&O Positional Short Strategist.
 STOCK: {meta['symbol']} ({meta['name']}) | F&O: True
-WEEKLY STAGE-4 & ABSORPTION (wk_short_sl ABOVE entry, wk_short_t1/t2 BELOW): {json.dumps(slim_for_ai(st4))}
+WEEKLY STAGE-4, ABSORPTION & WYCKOFF (wk_short_sl ABOVE entry, wk_short_t1/t2 BELOW): {json.dumps(slim_for_ai(st4))}
 BC DELIVERY: {dlv_json}
 F&O OPTION CHAIN OI: {oi_json}
 QUANT BASELINE SHORT PROB: {base_prob}%
 
 Verify Stage-4 F&O Positional Short. SL MUST be ABOVE entry, Targets BELOW entry. Never write "Bhavcopy" — use "BC".
 Return ONLY valid JSON:
-{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":76,"pattern_type":"Stage-4 Breakdown / Selling Absorption","entry_zone":"Rs short entry & trigger","stop_loss":"Rs weekly closing SL ABOVE entry","target_1":"Rs BELOW entry","target_2":"Rs BELOW entry","risk_reward":"1:2.4","warnings":[],"summary_tanglish":["Bullet 1 on Falling 30W-MA & Breakdown","Bullet 2 on Red Vol, Selling Absorption, Weak RS & F&O CE Wall","Bullet 3 on F&O Futures / PE shorting & Weekly SL"]}}
+{{"pass_alert":true,"conviction":"HIGH|MEDIUM|LOW","score":8,"win_probability":76,"pattern_type":"Stage-4 Breakdown / Wyckoff LPSY","entry_zone":"Rs short entry & trigger","stop_loss":"Rs weekly closing SL ABOVE entry","target_1":"Rs BELOW entry","target_2":"Rs BELOW entry","risk_reward":"1:2.4","warnings":[],"summary_tanglish":["Bullet 1 on Falling 30W-MA & Breakdown","Bullet 2 on Red Vol, Wyckoff LPSY, Weak RS & F&O CE Wall","Bullet 3 on F&O Futures / PE shorting & Weekly SL"]}}
 """
     return call_gemini(prompt, expect_json=True)
 
@@ -1707,7 +1917,7 @@ def run_test_mode():
     fo_cache = update_fo_oi_cache()
     fo_cnt, fo_dt = len(fo_cache.get("stocks", {})), fo_cache.get("date", "None")
 
-    ai_ping = call_gemini("Reply in 1 short Tanglish line: Dual-Side BUY+SHORT + Absorption + F&O OI Sniper Bot ready!", expect_json=False)
+    ai_ping = call_gemini("Reply in 1 short Tanglish line: Full Dual-Side + Wyckoff SOS/LPS + Absorption + F&O OI Bot ready!", expect_json=False)
     ai_status = ai_ping if ai_ping else f"FAILED ({LAST_GEMINI_ERROR})"
 
     chart_file = "/tmp/test_chart.png"
@@ -1718,8 +1928,9 @@ def run_test_mode():
     base_prob = compute_base_win_prob(tech, rel_deliv, 7.5, stage2=st2)
 
     all_ok = len(universe) > 100 and bool(ai_ping) and bool(tech) and len(bhav_days) >= 2 and fo_cnt > 50
-    hdr = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS (BUY + SHORT + ABSORPTION)</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
+    hdr = "✅ <b>Nse500_live_news_bot — ALL SYSTEMS PASS (WYCKOFF + DUAL-SIDE)</b>" if all_ok else "⚠️ <b>Nse500_live_news_bot — CHECK STATUS</b>"
     ab_line = format_absorption_line(tech.get("absorption") if tech else None, rel_deliv) or "⚖️ <b>Effort vs Result:</b> Neutral (No extreme absorption today)\n"
+    wy_line = format_wyckoff_line(tech.get("wyckoff") if tech else None) or "🏛️ <b>Wyckoff Phase:</b> Neutral (No active SOS/LPS today)\n"
     rel_cmp = tech["cmp"] if tech else "Err"
 
     report = (
@@ -1730,6 +1941,7 @@ def run_test_mode():
         f"• <b>BC Cache:</b> {len(bhav_days)} trading days (Latest: {latest_bhav})\n"
         f"• <b>F&amp;O Option Chain Cache:</b> {fo_cnt} stocks (Latest: {fo_dt})\n"
         f"• <b>Gemini AI:</b> {esc(ai_status)}\n"
+        f"{wy_line}"
         f"{ab_line}"
         f"{format_patterns_line(tech.get('pa') if tech else None)}"
         f"{format_fo_oi_line(rel_oi)}"
@@ -1749,6 +1961,7 @@ def run_live_mode():
 
     universe = get_universe_map()
     if not universe:
+        print("Live abort: universe empty")
         return
     bhav_days = load_json(BHAV_CACHE, {}).get("days", {})
     fo_cache = load_json(FO_OI_CACHE, {})
@@ -1758,7 +1971,7 @@ def run_live_mode():
     wk_buf_ids = {x.get("id") for x in wk_buf}
 
     filings, _ = fetch_all_announcements(universe, prev_str, today_str, 3)
-    alerts_sent, live_pos_syms, live_neg_syms = 0, [], []
+    alerts_sent, checked_new, live_pos_syms, live_neg_syms = 0, 0, [], []
 
     for f in filings:
         fid, meta, headline = f["id"], f["meta"], f["headline"]
@@ -1778,6 +1991,8 @@ def run_live_mode():
             sent_set.add(fid)
             continue
 
+        checked_new += 1
+        print(f"Analyzing [{meta['symbol']}] ({f['source']}): {headline[:75]}")
         deliv = get_symbol_delivery_summary(meta["symbol"], bhav_days)
         st2 = get_symbol_stage2_and_fundamentals(meta["symbol"])
         is_super = bool(deliv and deliv.get("deliv_qty_ratio", 0) >= 1.5 and deliv.get("deliv_pct", 0) >= 50.0)
@@ -1818,6 +2033,7 @@ def run_live_mode():
         deliv_line = ""
         if deliv:
             deliv_line = f"📦 <b>BC Delivery ({deliv['bhav_date']}):</b> {deliv['deliv_pct']}% (<b>{deliv['deliv_qty_ratio']}x</b> 5D avg | ₹{deliv['deliv_val_cr']} Cr)\n"
+        wy_line = format_wyckoff_line(tech.get("wyckoff"))
         ab_line = format_absorption_line(tech.get("absorption"), deliv)
         pa_line = format_patterns_line(tech.get("pa")) if not is_neg else ""
         warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + gate_warns))
@@ -1835,7 +2051,7 @@ def run_live_mode():
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"<b>Event/Impact:</b> {esc(ai.get('order_impact', 'N/A'))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
             f"<b>Source/Time:</b> {esc(f['source'])} | {esc(f['time'])}\n"
-            f"{deliv_line}{ab_line}{format_fo_oi_line(fo_oi)}{pa_line}{format_stage2_booster_line(st2)}"
+            f"{deliv_line}{wy_line}{ab_line}{format_fo_oi_line(fo_oi)}{pa_line}{format_stage2_booster_line(st2)}"
             f"📊 <b>Chart:</b> {esc(tech['structure'])} | 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | VWAP(15m): ₹{vwap_txt}\n\n"
             f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {win_prob}%</b>\n"
             f"• <b>Entry Zone:</b> {esc(ai.get('entry_zone'))}\n"
@@ -1879,6 +2095,7 @@ def run_live_mode():
     db["sent_sym_days"] = list(sent_sym_days)[-300:]
     db["daily_log"] = daily_log[-60:]
     save_json(DB_FILE, db)
+    print(f"Live run summary | New relevant checked: {checked_new} | Alerts sent: {alerts_sent}")
 
 
 # ================== MONDAY WEEKLY MASTER BUY & SHORT LIST ==================
@@ -2166,14 +2383,16 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
         cmp_s = f"CMP ₹{tq['cmp']} | {esc(tq['structure'])}" if tq else "Check 9:15 AM open"
         dlv_s = f" | 📦 {dlv['deliv_pct']}% ({dlv['deliv_qty_ratio']}x)" if dlv else ""
         st2_t = " | ✅Stage-2" if (st2 and st2["stage2_confirmed"]) else ""
+        wy_st = tq.get("wyckoff", {}).get("status", "NONE") if tq else "NONE"
+        wy_t = " | 🎯LPS" if wy_st == "WYCKOFF_BU_LPS_CONFIRMED" else (" | 🚀SOS" if wy_st == "WYCKOFF_SOS_JAC" else "")
         seg_tag = "F&O" if rp["meta"]["is_fno"] else "Nifty 500"
         sup_b = " 🔥<b>SUPER PICK</b>" if rp["is_super"] else ""
-        lines.append(f"\n{idx}. <b>{esc(rp['symbol'])}</b> [{seg_tag}] — <b>{esc(rp['item'].get('trade_type', 'SWING'))}</b> | 🎲 <b>{rp['win_prob']}%</b>{sup_b}{st2_t}\n   • {esc(rp['item'].get('catalyst'))}\n   📊 {cmp_s}{dlv_s}")
+        lines.append(f"\n{idx}. <b>{esc(rp['symbol'])}</b> [{seg_tag}] — <b>{esc(rp['item'].get('trade_type', 'SWING'))}</b> | 🎲 <b>{rp['win_prob']}%</b>{sup_b}{st2_t}{wy_t}\n   • {esc(rp['item'].get('catalyst'))}\n   📊 {cmp_s}{dlv_s}")
     if neg_disp:
         lines.extend(["\n────────────\n<b>2. Negative / Short Watchlist Filings 🔴</b>"] + neg_disp)
     if res.get("monday_strategy_tanglish"):
         lines.extend(["\n────────────\n<b>3. Monday 9:15 AM Strategy 🎯</b>"] + [f"• {esc(s)}" for s in res["monday_strategy_tanglish"]])
-    lines.append("\n👇 <i>Keela Top 5 Monday picks-kku Chart + Absorption + F&amp;O OI + Exact Entry / SL / T1 / T2 varuthu...</i>")
+    lines.append("\n👇 <i>Keela Top 5 Monday picks-kku Chart + Wyckoff SOS/LPS + Absorption + F&amp;O OI + Exact Entry / SL / T1 / T2 varuthu...</i>")
     send_telegram_text("\n".join(lines))
     time.sleep(1.5)
 
@@ -2214,7 +2433,7 @@ Rank up to 10 strongest positive & up to 6 material negative catalysts. Never wr
             f"📅 <b>{esc(sym)} — MONDAY FULL TRADE PLAN</b> ({esc(ai.get('category', 'Catalyst'))})\n"
             f"🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
             f"<b>Catalyst/Impact:</b> {esc(ai.get('order_impact', rp['item'].get('impact', 'N/A')))} ({esc(ai.get('firm_order_or_mou', 'N/A'))})\n"
-            f"{dlv_line}{format_absorption_line(tech.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
+            f"{dlv_line}{format_wyckoff_line(tech.get('wyckoff'))}{format_absorption_line(tech.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
             f"📊 <b>Stats:</b> 5D: {tech['runup_5d_pct']:+.1f}% | Vol: {tech['vol_ratio']}x | EMA20: ₹{tech['ema20']} | EMA50: ₹{tech['ema50']}\n\n"
             f"🎯 <b>Trade Type:</b> <b>{esc(ttype)}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
             f"• <b>Entry Zone:</b> {esc(ez)}\n• <b>Stop-Loss:</b> {esc(sl_s)}\n• <b>Targets:</b> T1: {esc(t1_s)} | T2: {esc(t2_s)}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward', '1:2.0'))}\n\n"
@@ -2264,11 +2483,13 @@ def run_accumulation_mode():
             pat_s = f" | 📐 {esc(pats[0])}" if pats else ""
             ab_st = c["tech_pre"].get("absorption", {}).get("status", "NONE")
             ab_b = " | 🟢Abs+BOS" if ab_st == "BUY_ABSORPTION_BOS" else (" | 🕵️Abs" if ab_st == "BUY_ABSORPTION_BUILDING" else "")
+            wy_st = c["tech_pre"].get("wyckoff", {}).get("status", "NONE")
+            wy_b = " | 🎯LPS" if wy_st == "WYCKOFF_BU_LPS_CONFIRMED" else (" | 🚀SOS" if wy_st == "WYCKOFF_SOS_JAC" else (" | 👀BU" if wy_st == "WYCKOFF_BU_LPS_WATCH" else ""))
             seg_tag = "F&amp;O" if c["meta"]["is_fno"] else "N500"
-            lines.append(f"{idx}. <b>{esc(c['symbol'])}</b> [{seg_tag}] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> (5D avg {c['avg_5d_deliv_pct']}%) | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr | Streak: {c['buildup_3d_streak']}/3d{pat_s}")
+            lines.append(f"{idx}. <b>{esc(c['symbol'])}</b> [{seg_tag}] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{wy_b}{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> (5D avg {c['avg_5d_deliv_pct']}%) | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr | Streak: {c['buildup_3d_streak']}/3d{pat_s}")
         if skipped:
             lines.append(f"\n🛡️ <i>Auto-Skipped (Below 50 EMA / Red Vol): {', '.join(skipped)}</i>")
-        lines.append("\n👇 <i>Keela Top BUY picks-kku Chart + Absorption + F&amp;O OI + Entry / SL / Targets varuthu...</i>")
+        lines.append("\n👇 <i>Keela Top BUY picks-kku Chart + Wyckoff SOS/LPS + Absorption + F&amp;O OI + Entry / SL / Targets varuthu...</i>")
         send_telegram_text("\n".join(lines))
         time.sleep(1.5)
 
@@ -2304,7 +2525,7 @@ def run_accumulation_mode():
             full_rep = (
                 f"📦 <b>{esc(sym)} — BC DELIVERY BUILDUP &amp; TRADE PLAN ({latest_dt})</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                 f"• <b>Delivery %:</b> {c['deliv_pct']}% (5D Avg: {c['avg_5d_deliv_pct']}%) | <b>Qty:</b> <b>{c['deliv_qty_ratio']}x</b> (₹{c['deliv_val_cr']} Cr | Streak {c['buildup_3d_streak']}/3d)\n"
-                f"{format_absorption_line(tech.get('absorption'), c)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
+                f"{format_wyckoff_line(tech.get('wyckoff'))}{format_absorption_line(tech.get('absorption'), c)}{format_fo_oi_line(fo_oi)}{format_patterns_line(tech.get('pa'))}{format_stage2_booster_line(st2)}"
                 f"• <b>Chart Structure:</b> {esc(tech['structure'])} | 1D: {c['chg_1d_pct']:+.1f}% | 5D: {tech['runup_5d_pct']:+.1f}%\n\n"
                 f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                 f"• <b>Entry Zone:</b> {esc(ai.get('entry_zone'))}\n• <b>Stop-Loss:</b> {esc(ai.get('stop_loss'))}\n• <b>Targets:</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
@@ -2336,8 +2557,9 @@ def run_accumulation_mode():
             pcr_s = f" | PCR {oi['pcr']}" if oi else ""
             ab_st = c["tech_pre"].get("absorption", {}).get("status", "NONE")
             ab_b = " | 🔴SellAbs" if ab_st in ("SELL_ABSORPTION_BOS", "SELL_ABSORPTION_WARNING") else ""
-            dl.append(f"{idx}. <b>{esc(c['symbol'])}</b> [F&amp;O] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr{pcr_s}")
-        dl.append("\n👇 <i>Keela Top F&amp;O SHORT / PE setups-kku Breakdown Chart + Absorption + F&amp;O OI varuthu...</i>")
+            wy_b = " | 🔻LPSY" if c["tech_pre"].get("wyckoff", {}).get("status") == "WYCKOFF_LPSY" else ""
+            dl.append(f"{idx}. <b>{esc(c['symbol'])}</b> [F&amp;O] — ₹{c['close']} ({c['chg_1d_pct']:+.1f}%) | 🎲 <b>~{c['est_win_prob']}%</b>{wy_b}{ab_b}\n   📦 Deliv: <b>{c['deliv_pct']}%</b> | <b>{c['deliv_qty_ratio']}x Qty</b> | ₹{c['deliv_val_cr']} Cr{pcr_s}")
+        dl.append("\n👇 <i>Keela Top F&amp;O SHORT / PE setups-kku Breakdown Chart + Wyckoff LPSY + Absorption + F&amp;O OI varuthu...</i>")
         send_telegram_text("\n".join(dl))
         time.sleep(1.5)
 
@@ -2371,7 +2593,7 @@ def run_accumulation_mode():
             full_rep = (
                 f"🔴 <b>{esc(sym)} — BC DISTRIBUTION &amp; SHORT PLAN ({latest_dt})</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
                 f"• <b>Delivery %:</b> {c['deliv_pct']}% (5D Avg: {c['avg_5d_deliv_pct']}%) | <b>Selling Spike:</b> <b>{c['deliv_qty_ratio']}x</b> (₹{c['deliv_val_cr']} Cr)\n"
-                f"{format_absorption_line(tech.get('absorption'), c)}{format_fo_oi_line(fo_oi)}{format_stage2_booster_line(st4)}"
+                f"{format_wyckoff_line(tech.get('wyckoff'))}{format_absorption_line(tech.get('absorption'), c)}{format_fo_oi_line(fo_oi)}{format_stage2_booster_line(st4)}"
                 f"• <b>Chart Structure:</b> {esc(tech['structure'])} | 1D: {c['chg_1d_pct']:+.1f}% | 5D: {tech['runup_5d_pct']:+.1f}%\n\n"
                 f"🎯 <b>Trade Type:</b> <b>{esc(ai.get('trade_type'))}</b> | 🎲 <b>Winning Probability: {wp}%</b>\n"
                 f"• <b>Short Entry Zone:</b> {esc(ai.get('entry_zone'))}\n• <b>Stop-Loss (Above):</b> {esc(ai.get('stop_loss'))}\n• <b>Targets (Below):</b> T1: {esc(ai.get('target_1'))} | T2: {esc(ai.get('target_2'))}\n• <b>Risk-Reward:</b> {esc(ai.get('risk_reward'))}\n\n"
@@ -2418,37 +2640,45 @@ def run_stage2_weekly_mode():
             if not st:
                 continue
             meta = by_sym[sym]
+            wy_st = st.get("wyckoff", {}).get("status", "NONE")
 
-            if meta["is_fno"] and st["stage4_confirmed"] and -28.0 <= st["dist_ma30_pct"] <= -0.5 and st["rs_3m_pct"] <= -4.0 and st["red_vol_ratio"] >= 1.3 and (st["base_breakdown"] or st["rs_3m_pct"] <= -8.0) and st["avg_wk_turnover_cr"] >= 35.0:
+            if meta["is_fno"] and st["stage4_confirmed"] and -28.0 <= st["dist_ma30_pct"] <= -0.5 and st["rs_3m_pct"] <= -4.0 and st["red_vol_ratio"] >= 1.3 and (st["base_breakdown"] or st["rs_3m_pct"] <= -8.0 or wy_st == "WYCKOFF_LPSY") and st["avg_wk_turnover_cr"] >= 35.0:
                 fo_oi = get_symbol_fo_oi_summary(sym, st["cmp"], fo_cache)
                 ab_b = 2.0 if st["absorption"]["status"] == "SELL_ABSORPTION_BOS" else 0.0
-                s4_sc = min(abs(st["rs_3m_pct"]), 35.0) * 0.25 + min(st["red_vol_ratio"], 4.0) * 1.9 + (2.0 if st["base_breakdown"] else 0.0) + (2.0 if (fo_oi and fo_oi["pcr"] <= 0.80) else 0.0) + ab_b
+                wy_b = 2.5 if wy_st == "WYCKOFF_LPSY" else 0.0
+                s4_sc = min(abs(st["rs_3m_pct"]), 35.0) * 0.25 + min(st["red_vol_ratio"], 4.0) * 1.9 + (2.0 if st["base_breakdown"] else 0.0) + (2.0 if (fo_oi and fo_oi["pcr"] <= 0.80) else 0.0) + ab_b + wy_b
                 s4_hits.append({
                     "symbol": sym, "meta": meta, "st4": st,
                     "deliv": get_symbol_delivery_summary(sym, bhav_days), "fo_oi": fo_oi,
                     "rank_score": round(s4_sc, 2),
-                    "est_win_prob": int(max(58, min(86, round(56 + min(abs(st["rs_3m_pct"]), 25) * 0.4 + min(st["red_vol_ratio"], 3.5) * 3.0 + (4 if st["base_breakdown"] else 0) + ab_b)))),
+                    "est_win_prob": int(max(58, min(88, round(56 + min(abs(st["rs_3m_pct"]), 25) * 0.4 + min(st["red_vol_ratio"], 3.5) * 3.0 + (4 if st["base_breakdown"] else 0) + ab_b + wy_b)))),
                 })
                 df_cache[sym] = df_w
 
             if not st["stage2_confirmed"] or not (0.5 <= st["dist_ma30_pct"] <= 30.0) or st["rs_3m_pct"] < 2.0 or st["avg_wk_turnover_cr"] < 25.0:
                 continue
             pa = st["pa"]
-            if not (st["base_breakout"] or pa["trendline_bo"] or pa["asc_triangle"] or pa["vcp"] or pa["cup_handle"] or pa["bull_flag"] or pa["w_pattern"] or pa["sr_breakout"]):
+            is_wy_buy = wy_st in ("WYCKOFF_BU_LPS_CONFIRMED", "WYCKOFF_SOS_JAC", "WYCKOFF_BU_LPS_WATCH")
+            if not (st["base_breakout"] or is_wy_buy or pa["trendline_bo"] or pa["asc_triangle"] or pa["vcp"] or pa["cup_handle"] or pa["bull_flag"] or pa["w_pattern"] or pa["sr_breakout"]):
                 continue
-            if st["red_vol_trap"] or st["vol_exp_w"] < 1.2:
-                if st["red_vol_trap"] and st["red_vol_ratio"] >= 1.25:
+            if st["red_vol_trap"]:
+                if st["red_vol_ratio"] >= 1.25:
                     blocked_red.append(f"{sym} ({st['red_vol_ratio']}x Red)")
+                continue
+            # Allow BU/LPS dry-volume retest even if latest pullback candle volume < 1.2x (since SOS already had high vol)
+            if st["vol_exp_w"] < 1.2 and wy_st not in ("WYCKOFF_BU_LPS_CONFIRMED", "WYCKOFF_BU_LPS_WATCH"):
                 continue
 
             dlv = get_symbol_delivery_summary(sym, bhav_days)
             ab_b = 2.0 if st["absorption"]["status"] == "BUY_ABSORPTION_BOS" else (1.0 if st["absorption"]["status"] == "BUY_ABSORPTION_BUILDING" else 0.0)
+            wy_b = 3.0 if wy_st == "WYCKOFF_BU_LPS_CONFIRMED" else (2.0 if wy_st == "WYCKOFF_SOS_JAC" else (1.5 if wy_st == "WYCKOFF_BU_LPS_WATCH" else 0.0))
             sc = (
                 min(st["rs_3m_pct"], 35.0) * 0.25 + min(st["vol_exp_w"], 4.0) * 1.8
                 + max(0.0, (22.0 - st["dist_ma30_pct"]) / 8.0)
                 + (2.0 if pa["trendline_bo"] else 0.0) + (1.8 if (pa["asc_triangle"] or pa["vcp"]) else 0.0)
                 + (1.5 if (pa["w_pattern"] or pa["cup_handle"]) else 0.0)
-                + (1.5 if (dlv and dlv["deliv_pct"] >= 50.0 and dlv["deliv_qty_ratio"] >= 1.3) else 0.0) + ab_b
+                + (1.5 if (dlv and dlv["deliv_pct"] >= 50.0 and dlv["deliv_qty_ratio"] >= 1.3) else 0.0)
+                + ab_b + wy_b
             )
             raw_hits.append({"symbol": sym, "meta": meta, "st2": st, "deliv": dlv, "rank_score": round(sc, 2)})
             df_cache[sym] = df_w
@@ -2467,30 +2697,33 @@ def run_stage2_weekly_mode():
                 continue
             if fund["fundamental_ok"]:
                 h["rank_score"] += 3.5
-            h["est_win_prob"] = int(max(60, min(89, round(58 + min(h["st2"]["rs_3m_pct"], 25) * 0.4 + min(h["st2"]["vol_exp_w"], 3.5) * 3.0 + (4 if fund["fundamental_ok"] else 0) + min(len(h["st2"]["pa"]["patterns"]), 3) * 1.8 - (6 if h["st2"]["dist_ma30_pct"] > 22.0 else 0)))))
+            wy_boost = 5 if h["st2"]["wyckoff"]["status"] == "WYCKOFF_BU_LPS_CONFIRMED" else (3 if h["st2"]["wyckoff"]["status"] == "WYCKOFF_SOS_JAC" else 0)
+            h["est_win_prob"] = int(max(60, min(91, round(58 + min(h["st2"]["rs_3m_pct"], 25) * 0.4 + min(h["st2"]["vol_exp_w"], 3.5) * 3.0 + (4 if fund["fundamental_ok"] else 0) + min(len(h["st2"]["pa"]["patterns"]), 3) * 1.8 + wy_boost - (6 if h["st2"]["dist_ma30_pct"] > 22.0 else 0)))))
             qualified.append(h)
 
         if qualified:
             qualified.sort(key=lambda x: (1 if x["st2"]["fundamental_ok"] else 0, x["rank_score"]), reverse=True)
             save_scan_leaderboard(db, "STAGE2_WEEKLY", today_key, [x["symbol"] for x in qualified[:10]])
-            lines = [f"🏆 <b>WEEKLY STAGE-2 &amp; PRICE ACTION SCANNER ({now.strftime('%d %b %Y')})</b>", f"<i>30W-MA Rising ✅ | Green Vol ✅ | S/R &amp; Absorption ✅ | RS vs {bench['label']} ✅</i>\n"]
+            lines = [f"🏆 <b>WEEKLY STAGE-2 &amp; WYCKOFF POSITIONAL SCANNER ({now.strftime('%d %b %Y')})</b>", f"<i>30W-MA Rising ✅ | Wyckoff SOS/LPS ✅ | Absorption ✅ | RS vs {bench['label']} ✅</i>\n"]
             for idx, h in enumerate(qualified[:10], 1):
                 st2 = h["st2"]
                 pats = st2["pa"]["patterns"][:2]
                 pat_s = f"\n   📐 {esc(' + '.join(pats))}" if pats else ""
                 ab_b = " | 🟢Abs" if st2["absorption"]["status"].startswith("BUY_") else ""
+                wy_st = st2["wyckoff"]["status"]
+                wy_b = " | 🎯LPS" if wy_st == "WYCKOFF_BU_LPS_CONFIRMED" else (" | 🚀SOS" if wy_st == "WYCKOFF_SOS_JAC" else (" | 👀BU" if wy_st == "WYCKOFF_BU_LPS_WATCH" else ""))
                 seg_tag = "F&amp;O" if h["meta"]["is_fno"] else "N500"
                 f_ic = "✅" if st2["fundamental_ok"] else "🟡"
                 rev_v = st2.get("rev_growth_pct")
                 rev_s = f"{rev_v:+.0f}%" if rev_v is not None else "N/A"
-                lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [{seg_tag}] — ₹{st2['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>{ab_b}\n   📈 RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b> | Green Vol: <b>{st2['vol_exp_w']}x</b> | 30W-MA: ₹{st2['ma30_w']} | {f_ic} Rev {rev_s}{pat_s}")
+                lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [{seg_tag}] — ₹{st2['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>{wy_b}{ab_b}\n   📈 RS(3M): <b>{st2['rs_3m_pct']:+.1f}%</b> | Green Vol: <b>{st2['vol_exp_w']}x</b> | 30W-MA: ₹{st2['ma30_w']} | {f_ic} Rev {rev_s}{pat_s}")
             if blocked_red or blocked_loss:
                 lines.append("\n────────────")
                 if blocked_red:
                     lines.append(f"🛡️ <i>Auto-Blocked Red-Vol Traps: {esc(', '.join(blocked_red[:8]))}</i>")
                 if blocked_loss:
                     lines.append(f"🛡️ <i>Auto-Blocked Loss-Making: {esc(', '.join(blocked_loss[:8]))}</i>")
-            lines.append("\n👇 <i>Keela Top 5 Stage-2 BUY Picks-kku Weekly Chart + Absorption + F&amp;O OI varuthu...</i>")
+            lines.append("\n👇 <i>Keela Top 5 Stage-2 BUY Picks-kku Weekly Chart + Wyckoff SOS/LPS + Absorption + F&amp;O OI varuthu...</i>")
             send_telegram_text("\n".join(lines))
             time.sleep(1.5)
 
@@ -2505,7 +2738,7 @@ def run_stage2_weekly_mode():
                     continue
                 action_txt, wp, g_warns = determine_action_verdict(stage2=st2, win_prob=parse_win_prob(ai.get("win_probability"), h["est_win_prob"]), is_weekly_mode=True)
                 cf = f"/tmp/st2_{sym}.png"
-                sub_t = st2["pa"]["patterns"][0][:22] if st2["pa"]["patterns"] else f"GreenVol: {st2['vol_exp_w']}x"
+                sub_t = "Wyckoff BU/LPS" if st2["wyckoff"]["status"] == "WYCKOFF_BU_LPS_CONFIRMED" else (st2["pa"]["patterns"][0][:22] if st2["pa"]["patterns"] else f"GreenVol: {st2['vol_exp_w']}x")
                 plot_weekly_chart(sym, df_cache[sym], st2, cf, subtitle_tag=sub_t, side="LONG")
                 warns = list(dict.fromkeys([w for w in ai.get("warnings", []) if str(w).strip()] + g_warns))
                 warn_txt = "\n".join([f"⚠️ {esc(w)}" for w in warns]) if warns else "✅ Clean Stage-2 Weekly Positional Setup"
@@ -2523,7 +2756,7 @@ def run_stage2_weekly_mode():
                 )
                 full_rep = (
                     f"📈 <b>{esc(sym)} — WEEKLY STAGE-2 POSITIONAL PLAN</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
-                    f"{format_absorption_line(st2.get('absorption'), dlv)}{format_patterns_line(st2.get('pa'))}{format_fo_oi_line(fo_oi)}"
+                    f"{format_wyckoff_line(st2.get('wyckoff'))}{format_absorption_line(st2.get('absorption'), dlv)}{format_patterns_line(st2.get('pa'))}{format_fo_oi_line(fo_oi)}"
                     f"• <b>30W-MA:</b> ₹{st2['ma30_w']} (+{st2['dist_ma30_pct']}%) | <b>Base High:</b> ₹{st2['base_high']} | Green Vol: <b>{st2['vol_exp_w']}x</b>\n"
                     f"• <b>RS ({st2['bench_label']}):</b> 3M <b>{st2['rs_3m_pct']:+.1f}%</b> | 6M <b>{st2['rs_6m_pct']:+.1f}%</b>\n"
                     f"• <b>Fundamentals:</b> Mcap {mcap_txt} | Rev: {rev_txt} | EPS: {eps_txt}\n"
@@ -2552,7 +2785,8 @@ def run_stage2_weekly_mode():
         for idx, h in enumerate(s4_hits[:6], 1):
             st4 = h["st4"]
             pcr_s = f" | PCR {h['fo_oi']['pcr']}" if h.get("fo_oi") else ""
-            s4_lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [F&amp;O] — ₹{st4['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>\n   📉 RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b> | Red Vol: <b>{st4['red_vol_ratio']}x</b> | 30W-MA: ₹{st4['ma30_w']}{pcr_s}")
+            wy_b = " | 🔻LPSY" if st4.get("wyckoff", {}).get("status") == "WYCKOFF_LPSY" else ""
+            s4_lines.append(f"{idx}. <b>{esc(h['symbol'])}</b> [F&amp;O] — ₹{st4['cmp']} | 🎲 <b>~{h['est_win_prob']}%</b>{wy_b}\n   📉 RS(3M): <b>{st4['rs_3m_pct']:+.1f}%</b> | Red Vol: <b>{st4['red_vol_ratio']}x</b> | 30W-MA: ₹{st4['ma30_w']}{pcr_s}")
         s4_lines.append("\n👇 <i>Keela Top 2 F&amp;O Stage-4 SHORT charts &amp; plans varuthu...</i>")
         send_telegram_text("\n".join(s4_lines))
         time.sleep(1.5)
@@ -2581,7 +2815,7 @@ def run_stage2_weekly_mode():
             )
             full_rep = (
                 f"📉 <b>{esc(sym)} — WEEKLY STAGE-4 POSITIONAL SHORT PLAN</b>\n🚦 <b>VERDICT: {esc(action_txt)}</b>\n"
-                f"{format_absorption_line(st4.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}"
+                f"{format_wyckoff_line(st4.get('wyckoff'))}{format_absorption_line(st4.get('absorption'), dlv)}{format_fo_oi_line(fo_oi)}"
                 f"• <b>30W-MA:</b> ₹{st4['ma30_w']} (Falling 🔻 | {st4['dist_ma30_pct']}%) | <b>Breakdown:</b> ₹{st4['base_low']} | Red Vol: <b>{st4['red_vol_ratio']}x</b>\n"
                 f"• <b>RS ({st4['bench_label']}):</b> 3M <b>{st4['rs_3m_pct']:+.1f}%</b> | 6M <b>{st4['rs_6m_pct']:+.1f}%</b>\n"
                 f"{dlv_line}\n"
