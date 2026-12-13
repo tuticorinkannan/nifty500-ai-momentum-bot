@@ -5288,6 +5288,134 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 242.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "MANKIND",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 2744.4,
+      "sl": 2817.6,
+      "t1": 2612.64,
+      "win_prob": 64,
+      "note": "Hit with a fresh Goods and Services Tax (GST) order/penalty ",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2744.4
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "SRF",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 2680.0,
+      "sl": 2771.99,
+      "t1": 2514.42,
+      "win_prob": 56,
+      "note": "Intimation of resignation of an Independent Director from th",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2680.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "BANDHANBNK",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 157.51,
+      "sl": 164.81,
+      "t1": 144.37,
+      "win_prob": 66,
+      "note": "Senior management personnel and key managerial persons depar",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 157.51
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "SIGNATURE",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 870.0,
+      "sl": 822.37,
+      "t1": 966.37,
+      "win_prob": 82,
+      "note": "Robust board meeting outcomes and strong BC delivery ratio of 1.84 indicating heavy accumulation.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 870.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "TITAN",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 4780.0,
+      "sl": 4632.45,
+      "t1": 5134.63,
+      "win_prob": 75,
+      "note": "Board approved raising funds via listed, unsecured, rated, redeemable NCDs on private placement.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 4780.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "CUPID",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 460.0,
+      "sl": 438.17,
+      "t1": 513.85,
+      "win_prob": 75,
+      "note": "Converted 39 lakh warrants of Baazar Style Retail into equity, bringing total conversion to 84 lakh ",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 460.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "CONCORDBIO",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 590.0,
+      "sl": 563.96,
+      "t1": 650.59,
+      "win_prob": 65,
+      "note": "Successfully completed Japan PMDA regulatory inspection at Unit-I API manufacturing facility.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 590.0
+    },
+    {
+      "date": "2026-12-13",
+      "symbol": "CROMPTON",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 202.5,
+      "sl": 191.5,
+      "t1": 222.5,
+      "win_prob": 62,
+      "note": "Bagged new business orders/contracts as per latest exchange disclosures.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 202.5
     }
   ],
   "recent_scans": {
@@ -5338,12 +5466,15 @@
       ]
     },
     "WEEKEND_DIGEST": {
-      "date": "2026-12-06",
+      "date": "2026-12-13",
       "symbols": [
-        "IOC",
-        "AUROPHARMA",
-        "ADANIPORTS",
-        "CROMPTON"
+        "SIGNATURE",
+        "TITAN",
+        "CUPID",
+        "CONCORDBIO",
+        "CROMPTON",
+        "AFCONS",
+        "POWERGRID"
       ]
     },
     "LIVE_NEWS_SHORT": {
@@ -5376,6 +5507,14 @@
         "ADANIPOWER",
         "SAIL",
         "CONCOR"
+      ]
+    },
+    "WEEKEND_SHORT": {
+      "date": "2026-12-13",
+      "symbols": [
+        "MANKIND",
+        "SRF",
+        "BANDHANBNK"
       ]
     }
   },
