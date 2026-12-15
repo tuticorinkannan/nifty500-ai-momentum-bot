@@ -6264,6 +6264,134 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 288.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "UBL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1295.1,
+      "sl": 1268.2,
+      "t1": 1378.1,
+      "win_prob": 79,
+      "note": "Buying Absorption at Resistance",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1295.1
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "DELHIVERY",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 472.0,
+      "sl": 460.0,
+      "t1": 507.5,
+      "win_prob": 75,
+      "note": "Buying Absorption & Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 472.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "LT",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 4261.0,
+      "sl": 4166.0,
+      "t1": 4431.0,
+      "win_prob": 85,
+      "note": "Wyckoff SOS/JAC Breakout & Buying Absorption",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 4261.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "RUBICON",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 2030.0,
+      "sl": 1935.0,
+      "t1": 2250.0,
+      "win_prob": 88,
+      "note": "Wyckoff BU/LPS Retest / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2030.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "NEULANDLAB",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 23000.0,
+      "sl": 22296.0,
+      "t1": 25078.0,
+      "win_prob": 84,
+      "note": "Wyckoff SOS/JAC followed by constructive BU/LPS",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 23000.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "RADICO",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 4380.0,
+      "sl": 4599.61,
+      "t1": 4040.7,
+      "win_prob": 84,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 4380.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "SUPREMEIND",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 2980.0,
+      "sl": 3106.95,
+      "t1": 2793.49,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2980.0
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "PREMIERENE",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 788.65,
+      "sl": 820.47,
+      "t1": 731.37,
+      "win_prob": 78,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 788.65
     }
   ],
   "recent_scans": {
@@ -6303,14 +6431,16 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-10",
+      "date": "2026-12-15",
       "symbols": [
-        "COROMANDEL",
-        "GAIL",
+        "GILLETTE",
         "UBL",
-        "PIDILITIND",
-        "SAILIFE",
-        "DELHIVERY"
+        "DELHIVERY",
+        "LT",
+        "RUBICON",
+        "NEULANDLAB",
+        "MRF",
+        "MPHASIS"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -6337,11 +6467,11 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-10",
+      "date": "2026-12-15",
       "symbols": [
-        "JSWENERGY",
-        "SBICARD",
-        "NMDC"
+        "RADICO",
+        "SUPREMEIND",
+        "PREMIERENE"
       ]
     },
     "STAGE4_WEEKLY": {
