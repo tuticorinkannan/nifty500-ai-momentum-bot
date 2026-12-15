@@ -59,8 +59,27 @@ jobs:
           git add alerts_db.json universe_cache.json bhavcopy_cache.json fo_oi_cache.json 2>/dev/null || true
           if ! git diff --staged --quiet; then
             git commit -m "Auto-update DB & caches (${{ github.event.inputs.mode || 'live' }})"
-            git pull --rebase --autostash origin main
-            git push origin main
+            if ! git pull --rebase --autostash -X theirs origin main; then
+              git rebase --abort 2>/dev/null || true
+              mkdir -p /tmp/bot_sync
+              cp alerts_db.json universe_cache.json bhavcopy_cache.json fo_oi_cache.json /tmp/bot_sync/ 2>/dev/null || true
+              git fetch origin main
+              git reset --hard origin/main
+              cp /tmp/bot_sync/*.json . 2>/dev/null || true
+              git add alerts_db.json universe_cache.json bhavcopy_cache.json fo_oi_cache.json 2>/dev/null || true
+              git diff --staged --quiet || git commit -m "Auto-update DB & caches (${{ github.event.inputs.mode || 'live' }})"
+            fi
+            for i in 1 2 3; do
+              git push origin main && break
+              git fetch origin main
+              mkdir -p /tmp/bot_sync
+              cp alerts_db.json universe_cache.json bhavcopy_cache.json fo_oi_cache.json /tmp/bot_sync/ 2>/dev/null || true
+              git reset --hard origin/main
+              cp /tmp/bot_sync/*.json . 2>/dev/null || true
+              git add alerts_db.json universe_cache.json bhavcopy_cache.json fo_oi_cache.json 2>/dev/null || true
+              git diff --staged --quiet || git commit -m "Auto-update DB & caches (${{ github.event.inputs.mode || 'live' }})"
+              sleep 2
+            done
           else
             echo "No DB or cache changes to commit."
           fi
