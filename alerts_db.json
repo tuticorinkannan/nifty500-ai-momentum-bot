@@ -6936,6 +6936,134 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1435.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "RAINBOW",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1336.1,
+      "sl": 1265.42,
+      "t1": 1435.32,
+      "win_prob": 75,
+      "note": "Buying Absorption Building",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1336.1
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "PVRINOX",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 1710.0,
+      "sl": 1646.6,
+      "t1": 1857.44,
+      "win_prob": 92,
+      "note": "Wyckoff BU/LPS Retest / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1710.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "ALKEM",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 5210.0,
+      "sl": 5055.0,
+      "t1": 5475.0,
+      "win_prob": 65,
+      "note": "Wyckoff BU/LPS Retest / VCP Tight Squeeze",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 5210.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "SUNPHARMA",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 2048.0,
+      "sl": 2014.0,
+      "t1": 2210.0,
+      "win_prob": 82,
+      "note": "Wyckoff SOS/JAC Breakout & BC Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 2048.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "MFSL",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1440.0,
+      "sl": 1384.6,
+      "t1": 1561.28,
+      "win_prob": 75,
+      "note": "Wyckoff BU/LPS Retest / Buying Absorption / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1440.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "SBIN",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 1070.0,
+      "sl": 1109.98,
+      "t1": 1009.24,
+      "win_prob": 74,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1070.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "AMBUJACEM",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT",
+      "entry": 351.0,
+      "sl": 364.49,
+      "t1": 326.72,
+      "win_prob": 78,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 351.0
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "VEDL",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 224.0,
+      "sl": 235.85,
+      "t1": 210.45,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 224.0
     }
   ],
   "recent_scans": {
@@ -6975,16 +7103,13 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-15",
+      "date": "2026-12-16",
       "symbols": [
-        "GILLETTE",
-        "UBL",
-        "DELHIVERY",
-        "LT",
-        "RUBICON",
-        "NEULANDLAB",
-        "MRF",
-        "MPHASIS"
+        "RAINBOW",
+        "PVRINOX",
+        "ALKEM",
+        "SUNPHARMA",
+        "MFSL"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -7014,11 +7139,14 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-15",
+      "date": "2026-12-16",
       "symbols": [
-        "RADICO",
-        "SUPREMEIND",
-        "PREMIERENE"
+        "SBIN",
+        "AMBUJACEM",
+        "VEDL",
+        "HYUNDAI",
+        "CROMPTON",
+        "PIIND"
       ]
     },
     "STAGE4_WEEKLY": {
