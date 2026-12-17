@@ -7320,6 +7320,134 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 210.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "TIMKEN",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 3070.0,
+      "sl": 2956.15,
+      "t1": 3306.01,
+      "win_prob": 68,
+      "note": "Base Accumulation / Buying Absorption",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 3070.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "LENSKART",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 720.0,
+      "sl": 695.5,
+      "t1": 777.14,
+      "win_prob": 79,
+      "note": "Wyckoff BU/LPS Retest / Buying Absorption / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 720.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "LEMONTREE",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 122.5,
+      "sl": 120.75,
+      "t1": 127.78,
+      "win_prob": 78,
+      "note": "Wyckoff BU/LPS Retest / Buying Absorption",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 122.5
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "MAXHEALTH",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1125.0,
+      "sl": 1081.28,
+      "t1": 1209.3,
+      "win_prob": 80,
+      "note": "Wyckoff BU/LPS Retest / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1125.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "STARHEALTH",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 615.0,
+      "sl": 598.0,
+      "t1": 666.05,
+      "win_prob": 78,
+      "note": "Wyckoff BU/LPS Retest",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 615.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "LTM",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 4180.0,
+      "sl": 4401.16,
+      "t1": 3823.91,
+      "win_prob": 74,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 4180.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "NAM-INDIA",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 1008.0,
+      "sl": 1059.36,
+      "t1": 916.67,
+      "win_prob": 85,
+      "note": "Selling Absorption Breakdown & Stage 4 Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1008.0
+    },
+    {
+      "date": "2026-12-17",
+      "symbol": "OFSS",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE|POSITIONAL SHORT",
+      "entry": 9217.4,
+      "sl": 9630.21,
+      "t1": 8621.62,
+      "win_prob": 74,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 9217.4
     }
   ],
   "recent_scans": {
@@ -7359,13 +7487,14 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-16",
+      "date": "2026-12-17",
       "symbols": [
-        "RAINBOW",
-        "PVRINOX",
-        "ALKEM",
-        "SUNPHARMA",
-        "MFSL"
+        "TIMKEN",
+        "LENSKART",
+        "SCHAEFFLER",
+        "LEMONTREE",
+        "MAXHEALTH",
+        "STARHEALTH"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -7398,14 +7527,13 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-16",
+      "date": "2026-12-17",
       "symbols": [
-        "SBIN",
-        "AMBUJACEM",
-        "VEDL",
-        "HYUNDAI",
-        "CROMPTON",
-        "PIIND"
+        "LTF",
+        "LTM",
+        "NAM-INDIA",
+        "OFSS",
+        "ADANIENSOL"
       ]
     },
     "STAGE4_WEEKLY": {
