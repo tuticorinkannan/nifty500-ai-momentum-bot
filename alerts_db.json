@@ -8568,6 +8568,118 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 3690.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "CROMPTON",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 217.32,
+      "sl": 228.57,
+      "t1": 197.07,
+      "win_prob": 61,
+      "note": "Adverse GST-related order passed by authorities.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 217.32
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "BANKBARODA",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 303.0,
+      "sl": 315.44,
+      "t1": 280.61,
+      "win_prob": 61,
+      "note": "Disclosure of regulatory penalty.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 303.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "AMBUJACEM",
+      "source_type": "WEEKEND_SHORT",
+      "side": "SHORT",
+      "trade_type": "SHORT / PE",
+      "entry": 341.0,
+      "sl": 354.31,
+      "t1": 317.04,
+      "win_prob": 73,
+      "note": "Disclosure of penalty order against the company.",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 341.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "AUROPHARMA",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1930.0,
+      "sl": 1880.0,
+      "t1": 2050.0,
+      "win_prob": 82,
+      "note": "New strategic acquisition agreement",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1930.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "JSWSTEEL",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1315.0,
+      "sl": 1286.42,
+      "t1": 1395.56,
+      "win_prob": 75,
+      "note": "Positive ESOP-related disclosure under Regulation 30",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1315.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "AFFLE",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1440.0,
+      "sl": 1417.68,
+      "t1": 1537.79,
+      "win_prob": 62,
+      "note": "Withdrawal of competing proposal for Perion Network Ltd acquisition",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1440.0
+    },
+    {
+      "date": "2026-12-20",
+      "symbol": "RAILTEL",
+      "source_type": "WEEKEND_DIGEST",
+      "side": "LONG",
+      "trade_type": "AVOID",
+      "entry": 236.37,
+      "sl": 224.43,
+      "t1": 257.86,
+      "win_prob": 38,
+      "note": "Successful bagging of new orders and contracts",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 236.37
     }
   ],
   "recent_scans": {
@@ -8620,15 +8732,12 @@
       ]
     },
     "WEEKEND_DIGEST": {
-      "date": "2026-12-13",
+      "date": "2026-12-20",
       "symbols": [
-        "SIGNATURE",
-        "TITAN",
-        "CUPID",
-        "CONCORDBIO",
-        "CROMPTON",
-        "AFCONS",
-        "POWERGRID"
+        "AUROPHARMA",
+        "JSWSTEEL",
+        "AFFLE",
+        "RAILTEL"
       ]
     },
     "LIVE_NEWS_SHORT": {
@@ -8675,11 +8784,11 @@
       ]
     },
     "WEEKEND_SHORT": {
-      "date": "2026-12-13",
+      "date": "2026-12-20",
       "symbols": [
-        "MANKIND",
-        "SRF",
-        "BANDHANBNK"
+        "CROMPTON",
+        "BANKBARODA",
+        "AMBUJACEM"
       ]
     }
   },
