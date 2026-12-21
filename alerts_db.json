@@ -2466,66 +2466,6 @@
   "picks_tracker": [
     {
       "date": "2026-12-06",
-      "symbol": "ITCHOTELS",
-      "source_type": "MONDAY_MASTER",
-      "trade_type": "POSITIONAL",
-      "entry": 190.0,
-      "sl": 178.0,
-      "t1": 230.0,
-      "win_prob": 82,
-      "note": "STAGE-2",
-      "status": "OPEN",
-      "exit_pct": 5.23,
-      "max_gain_pct": 9.13,
-      "last_cmp": 199.94
-    },
-    {
-      "date": "2026-12-06",
-      "symbol": "UNIONBANK",
-      "source_type": "MONDAY_MASTER",
-      "trade_type": "SWING",
-      "entry": 207.5,
-      "sl": 199.0,
-      "t1": 226.86,
-      "win_prob": 80,
-      "note": "BHAVCOPY",
-      "status": "LOSS",
-      "exit_pct": -4.1,
-      "max_gain_pct": 5.22,
-      "last_cmp": 206.5
-    },
-    {
-      "date": "2026-12-06",
-      "symbol": "MEESHO",
-      "source_type": "MONDAY_MASTER",
-      "trade_type": "POSITIONAL",
-      "entry": 263.0,
-      "sl": 238.0,
-      "t1": 315.0,
-      "win_prob": 80,
-      "note": "STAGE-2",
-      "status": "OPEN",
-      "exit_pct": 2.53,
-      "max_gain_pct": 5.87,
-      "last_cmp": 269.65
-    },
-    {
-      "date": "2026-12-06",
-      "symbol": "AUROPHARMA",
-      "source_type": "LIVE_NEWS",
-      "trade_type": "SWING",
-      "entry": 1887.0,
-      "sl": 1838.6,
-      "t1": 2014.95,
-      "win_prob": 82,
-      "note": "M&A",
-      "status": "OPEN",
-      "exit_pct": NaN,
-      "max_gain_pct": 3.68,
-      "last_cmp": NaN
-    },
-    {
-      "date": "2026-12-06",
       "symbol": "ADANIPORTS",
       "source_type": "LIVE_NEWS",
       "trade_type": "SWING",
@@ -8845,6 +8785,70 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1780.0
+    },
+    {
+      "date": "2026-12-21",
+      "symbol": "ANURAS",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 1432.0,
+      "sl": 1405.5,
+      "t1": 1504.06,
+      "win_prob": 89,
+      "note": "Base Accumulation & Buying Absorption",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1432.0
+    },
+    {
+      "date": "2026-12-21",
+      "symbol": "APOLLOHOSP",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 9550.0,
+      "sl": 9341.38,
+      "t1": 10054.32,
+      "win_prob": 87,
+      "note": "Wyckoff BU/LPS Retest & Institutional Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 9550.0
+    },
+    {
+      "date": "2026-12-21",
+      "symbol": "ASHOKLEY",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / POSITIONAL SHORT",
+      "entry": 143.5,
+      "sl": 149.18,
+      "t1": 134.82,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 143.5
+    },
+    {
+      "date": "2026-12-21",
+      "symbol": "AMBUJACEM",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 320.0,
+      "sl": 338.64,
+      "t1": 298.35,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 320.0
     }
   ],
   "recent_scans": {
@@ -8884,16 +8888,10 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-18",
+      "date": "2026-12-21",
       "symbols": [
-        "TATACAP",
-        "360ONE",
-        "INDUSINDBK",
-        "LENSKART",
-        "POLICYBZR",
-        "RBLBANK",
-        "GROWW",
-        "CIPLA"
+        "ANURAS",
+        "APOLLOHOSP"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -8926,13 +8924,15 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-18",
+      "date": "2026-12-21",
       "symbols": [
-        "BHARTIARTL",
-        "RADICO",
-        "UPL",
-        "PNBHOUSING",
-        "INDUSTOWER"
+        "DRREDDY",
+        "ASHOKLEY",
+        "AMBUJACEM",
+        "PGEL",
+        "JIOFIN",
+        "IDFCFIRSTB",
+        "CANBK"
       ]
     },
     "STAGE4_WEEKLY": {
