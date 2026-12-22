@@ -2466,70 +2466,6 @@
   "picks_tracker": [
     {
       "date": "2026-12-07",
-      "symbol": "MANAPPURAM",
-      "source_type": "LIVE_NEWS_SHORT",
-      "side": "SHORT",
-      "trade_type": "SHORT / PE",
-      "entry": 268.85,
-      "sl": 284.52,
-      "t1": 240.64,
-      "win_prob": 65,
-      "note": "Resignation",
-      "status": "OPEN",
-      "exit_pct": 5.15,
-      "max_gain_pct": 8.16,
-      "last_cmp": 255.0
-    },
-    {
-      "date": "2026-12-07",
-      "symbol": "CANHLIFE",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 130.0,
-      "sl": 123.01,
-      "t1": 145.44,
-      "win_prob": 60,
-      "note": "Downgrade",
-      "status": "OPEN",
-      "exit_pct": -3.52,
-      "max_gain_pct": 4.99,
-      "last_cmp": 125.42
-    },
-    {
-      "date": "2026-12-07",
-      "symbol": "SAGILITY",
-      "source_type": "ACCUMULATION",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 46.8,
-      "sl": 45.0,
-      "t1": 50.75,
-      "win_prob": 80,
-      "note": "Trendline BO Accumulation",
-      "status": "LOSS",
-      "exit_pct": -3.85,
-      "max_gain_pct": 1.2,
-      "last_cmp": NaN
-    },
-    {
-      "date": "2026-12-07",
-      "symbol": "PNB",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 150.0,
-      "sl": 144.46,
-      "t1": 165.01,
-      "win_prob": 76,
-      "note": "Downgrade",
-      "status": "LOSS",
-      "exit_pct": -3.69,
-      "max_gain_pct": 3.3,
-      "last_cmp": 148.7
-    },
-    {
-      "date": "2026-12-07",
       "symbol": "GRASIM",
       "source_type": "LIVE_NEWS",
       "side": "LONG",
@@ -8863,6 +8799,70 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 1310.0
+    },
+    {
+      "date": "2026-12-22",
+      "symbol": "STARHEALTH",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 630.0,
+      "sl": 603.89,
+      "t1": 695.62,
+      "win_prob": 92,
+      "note": "Buying Absorption & Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 630.0
+    },
+    {
+      "date": "2026-12-22",
+      "symbol": "ASHOKLEY",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 141.0,
+      "sl": 147.05,
+      "t1": 132.91,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 141.0
+    },
+    {
+      "date": "2026-12-22",
+      "symbol": "HYUNDAI",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / POSITIONAL SHORT",
+      "entry": 1833.3,
+      "sl": 1894.88,
+      "t1": 1722.46,
+      "win_prob": 74,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1833.3
+    },
+    {
+      "date": "2026-12-22",
+      "symbol": "DMART",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 3440.0,
+      "sl": 3586.51,
+      "t1": 3229.48,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 3440.0
     }
   ],
   "recent_scans": {
@@ -8902,10 +8902,9 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-21",
+      "date": "2026-12-22",
       "symbols": [
-        "ANURAS",
-        "APOLLOHOSP"
+        "STARHEALTH"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -8938,15 +8937,16 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-21",
+      "date": "2026-12-22",
       "symbols": [
-        "DRREDDY",
         "ASHOKLEY",
-        "AMBUJACEM",
-        "PGEL",
+        "HYUNDAI",
+        "DMART",
+        "ICICILIFE",
         "JIOFIN",
-        "IDFCFIRSTB",
-        "CANBK"
+        "KARURVYSYA",
+        "ABCAPITAL",
+        "PFC"
       ]
     },
     "STAGE4_WEEKLY": {
