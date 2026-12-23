@@ -2466,70 +2466,6 @@
   "picks_tracker": [
     {
       "date": "2026-12-09",
-      "symbol": "BANKBARODA",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 292.0,
-      "sl": 281.73,
-      "t1": 316.51,
-      "win_prob": 72,
-      "note": "Institutional Meet / Investor Relations",
-      "status": "OPEN",
-      "exit_pct": 3.77,
-      "max_gain_pct": 3.77,
-      "last_cmp": 303.0
-    },
-    {
-      "date": "2026-12-09",
-      "symbol": "MOTHERSON",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 168.5,
-      "sl": 160.89,
-      "t1": 184.69,
-      "win_prob": 85,
-      "note": "Credit Rating Upgrade / Re-affirmation (Highest AAA)",
-      "status": "OPEN",
-      "exit_pct": -1.38,
-      "max_gain_pct": 3.85,
-      "last_cmp": 166.17
-    },
-    {
-      "date": "2026-12-09",
-      "symbol": "HAL",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 5440.0,
-      "sl": 5242.67,
-      "t1": 5788.19,
-      "win_prob": 71,
-      "note": "Order Win",
-      "status": "OPEN",
-      "exit_pct": 2.23,
-      "max_gain_pct": 4.71,
-      "last_cmp": 5561.5
-    },
-    {
-      "date": "2026-12-09",
-      "symbol": "BIOCON",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 390.0,
-      "sl": 380.0,
-      "t1": 420.35,
-      "win_prob": 65,
-      "note": "Credit Rating Affirmation",
-      "status": "WIN",
-      "exit_pct": 7.78,
-      "max_gain_pct": 11.9,
-      "last_cmp": 435.0
-    },
-    {
-      "date": "2026-12-09",
       "symbol": "WIPRO",
       "source_type": "LIVE_NEWS",
       "side": "LONG",
@@ -8850,19 +8786,83 @@
     },
     {
       "date": "2026-12-23",
-      "symbol": "ZYDUSLIFE",
-      "source_type": "LIVE_NEWS",
+      "symbol": "PHOENIXLTD",
+      "source_type": "ACCUMULATION",
       "side": "LONG",
       "trade_type": "SWING",
-      "entry": 1320.0,
-      "sl": 1292.42,
-      "t1": 1401.84,
-      "win_prob": 74,
-      "note": "Capex/M&A",
+      "entry": 2280.0,
+      "sl": 2190.0,
+      "t1": 2496.9,
+      "win_prob": 89,
+      "note": "Wyckoff BU/LPS Retest / Buying Absorption / Base Accumulation",
       "status": "OPEN",
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
-      "last_cmp": 1320.0
+      "last_cmp": 2280.0
+    },
+    {
+      "date": "2026-12-23",
+      "symbol": "GRASIM",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 3080.0,
+      "sl": 3000.0,
+      "t1": 3239.0,
+      "win_prob": 65,
+      "note": "Wyckoff BU/LPS Retest",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 3080.0
+    },
+    {
+      "date": "2026-12-23",
+      "symbol": "PETRONET",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "POSITIONAL",
+      "entry": 336.3,
+      "sl": 325.38,
+      "t1": 364.5,
+      "win_prob": 82,
+      "note": "Wyckoff BU/LPS Retest & Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 336.3
+    },
+    {
+      "date": "2026-12-23",
+      "symbol": "MARUTI",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 13350.0,
+      "sl": 13138.29,
+      "t1": 14011.08,
+      "win_prob": 79,
+      "note": "Wyckoff BU/LPS Retest / Buying Absorption / Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 13350.0
+    },
+    {
+      "date": "2026-12-23",
+      "symbol": "COALINDIA",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 380.5,
+      "sl": 390.31,
+      "t1": 368.16,
+      "win_prob": 80,
+      "note": "Supply Dump / Stage 4 Breakdown",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 380.5
     }
   ],
   "recent_scans": {
@@ -8902,9 +8902,12 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-22",
+      "date": "2026-12-23",
       "symbols": [
-        "STARHEALTH"
+        "PHOENIXLTD",
+        "GRASIM",
+        "PETRONET",
+        "MARUTI"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -8937,16 +8940,9 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-22",
+      "date": "2026-12-23",
       "symbols": [
-        "ASHOKLEY",
-        "HYUNDAI",
-        "DMART",
-        "ICICILIFE",
-        "JIOFIN",
-        "KARURVYSYA",
-        "ABCAPITAL",
-        "PFC"
+        "COALINDIA"
       ]
     },
     "STAGE4_WEEKLY": {
