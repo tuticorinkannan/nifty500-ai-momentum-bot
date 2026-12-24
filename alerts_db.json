@@ -2466,70 +2466,6 @@
   "picks_tracker": [
     {
       "date": "2026-12-11",
-      "symbol": "AIAENG",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 3120.0,
-      "sl": 3108.6,
-      "t1": 3272.75,
-      "win_prob": 65,
-      "note": "Promoter Buying / Regulatory Disclosure",
-      "status": "LOSS",
-      "exit_pct": -0.37,
-      "max_gain_pct": 2.46,
-      "last_cmp": NaN
-    },
-    {
-      "date": "2026-12-11",
-      "symbol": "JMFINANCIL",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 107.5,
-      "sl": 105.93,
-      "t1": 112.37,
-      "win_prob": 60,
-      "note": "Promoter Disclosure / Takeover Regs",
-      "status": "LOSS",
-      "exit_pct": -1.46,
-      "max_gain_pct": 4.17,
-      "last_cmp": 108.2
-    },
-    {
-      "date": "2026-12-11",
-      "symbol": "ICICIBANK",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 1645.0,
-      "sl": 1594.02,
-      "t1": 1756.92,
-      "win_prob": 76,
-      "note": "Corporate Action / Capital Structure",
-      "status": "OPEN",
-      "exit_pct": -0.53,
-      "max_gain_pct": 2.31,
-      "last_cmp": 1636.3
-    },
-    {
-      "date": "2026-12-11",
-      "symbol": "RAILTEL",
-      "source_type": "LIVE_NEWS",
-      "side": "LONG",
-      "trade_type": "SWING",
-      "entry": 243.0,
-      "sl": 233.88,
-      "t1": 263.53,
-      "win_prob": 65,
-      "note": "Order Win / Results / Regulatory",
-      "status": "LOSS",
-      "exit_pct": -3.75,
-      "max_gain_pct": 1.97,
-      "last_cmp": 236.37
-    },
-    {
-      "date": "2026-12-11",
       "symbol": "TMCV",
       "source_type": "LIVE_NEWS",
       "side": "LONG",
@@ -8863,6 +8799,70 @@
       "exit_pct": 0.0,
       "max_gain_pct": 0.0,
       "last_cmp": 275.0
+    },
+    {
+      "date": "2026-12-24",
+      "symbol": "GRASIM",
+      "source_type": "ACCUMULATION",
+      "side": "LONG",
+      "trade_type": "SWING",
+      "entry": 3115.0,
+      "sl": 3075.0,
+      "t1": 3239.0,
+      "win_prob": 65,
+      "note": "Base Accumulation",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 3115.0
+    },
+    {
+      "date": "2026-12-24",
+      "symbol": "SAGILITY",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 40.0,
+      "sl": 42.65,
+      "t1": 37.13,
+      "win_prob": 86,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 40.0
+    },
+    {
+      "date": "2026-12-24",
+      "symbol": "COLPAL",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 1590.0,
+      "sl": 1656.58,
+      "t1": 1493.12,
+      "win_prob": 82,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 1590.0
+    },
+    {
+      "date": "2026-12-24",
+      "symbol": "SHREECEM",
+      "source_type": "DISTRIBUTION",
+      "side": "SHORT",
+      "trade_type": "SWING SHORT / PE",
+      "entry": 21850.0,
+      "sl": 22758.39,
+      "t1": 20620.9,
+      "win_prob": 76,
+      "note": "Wyckoff LPSY / Selling Absorption Breakdown / Supply Dump",
+      "status": "OPEN",
+      "exit_pct": 0.0,
+      "max_gain_pct": 0.0,
+      "last_cmp": 21850.0
     }
   ],
   "recent_scans": {
@@ -8902,12 +8902,9 @@
       ]
     },
     "ACCUMULATION": {
-      "date": "2026-12-23",
+      "date": "2026-12-24",
       "symbols": [
-        "PHOENIXLTD",
-        "GRASIM",
-        "PETRONET",
-        "MARUTI"
+        "GRASIM"
       ]
     },
     "WEEKEND_DIGEST": {
@@ -8940,9 +8937,11 @@
       ]
     },
     "DISTRIBUTION": {
-      "date": "2026-12-23",
+      "date": "2026-12-24",
       "symbols": [
-        "COALINDIA"
+        "SAGILITY",
+        "COLPAL",
+        "SHREECEM"
       ]
     },
     "STAGE4_WEEKLY": {
